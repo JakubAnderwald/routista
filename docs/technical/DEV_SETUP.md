@@ -383,8 +383,8 @@ npm test
 # Watch mode
 npm test -- --watch
 
-# E2E tests (requires browser)
-npm run test:e2e
+# Browser checks against a deployment (setup: AUTOMATED_TESTING.md)
+node tests/e2e/preview-smoke.mjs https://www.routista.eu
 ```
 
 ## Pre-Push Checks

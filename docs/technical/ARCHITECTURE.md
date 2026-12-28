@@ -41,7 +41,7 @@ Routista is a client-side heavy Next.js application that leverages external APIs
 
 ### Libraries (`src/lib`)
 *   **`geoUtils.ts`**: Pure functions for geographic calculations (distance, scaling, accuracy).
-*   **`routeGenerator.ts`**: Handles interaction with the ORS API and response processing.
+*   **`routeGenerator.ts`**: Client side of route generation: calls `/api/radar/directions` and reads its progress stream.
 *   **`imageProcessing.ts`**: Canvas manipulation, edge detection, and uniform point sampling for consistent shape extraction.
 *   **`routeQuality.ts`**: Pure measurements of a generated route — long edges, length ratio, per-leg detours, self-overlap.
 *   **`waterGeometry.ts`**: Pure point-in-water and route-in-water queries over OSM polygons.

@@ -19,36 +19,17 @@
  */
 
 import { chromium, errors } from 'playwright';
-import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { allowPreview } from './bypass.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = join(HERE, '..', '..');
 
 const baseUrl = process.argv[2];
 const label = process.argv[3] || 'run';
 if (!baseUrl) {
     console.error('usage: node tests/e2e/river-crossing-visual.mjs <baseUrl> [label]');
     process.exit(1);
-}
-
-/**
- * The wizard's defaults are the reported case exactly: the heart example,
- * centred at 51.505,-0.09 on the Thames at Southwark, 1000 m radius, walking.
- * So this drives the shortest path a user can take to reproduce issue #47.
- */
-function bypassSecret() {
-    if (process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
-        return process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-    }
-    const envFile = join(REPO_ROOT, '.env.local');
-    if (!existsSync(envFile)) return null;
-
-    const match = readFileSync(envFile, 'utf-8').match(
-        /^VERCEL_AUTOMATION_BYPASS_SECRET=(.*)$/m
-    );
-    return match ? match[1].trim() : null;
 }
 
 const failures = [];
@@ -62,13 +43,17 @@ function check(name, condition, detail = '') {
 }
 
 const browser = await chromium.launch();
-const secret = bypassSecret();
 const context = await browser.newContext({
     viewport: { width: 1280, height: 900 },
-    extraHTTPHeaders: secret ? { 'x-vercel-protection-bypass': secret } : {},
 });
+await allowPreview(context, baseUrl);
 const page = await context.newPage();
 
+/**
+ * The wizard's defaults are the reported case exactly: the heart example,
+ * centred at 51.505,-0.09 on the Thames at Southwark, 1000 m radius, walking.
+ * So this drives the shortest path a user can take to reproduce issue #47.
+ */
 try {
     console.log(`\nRiver crossing visual check — ${baseUrl}`);
 

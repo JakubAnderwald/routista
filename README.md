@@ -10,7 +10,7 @@ Turn any shape into a real-world GPS route! Routista is a fun, free tool for run
 - **Ready-to-use Shapes**: Start instantly with built-in examples like a star, heart, lightning bolt, and more.
 - **Interactive Mapping**: Powered by Leaflet, select any location in the world to generate your route.
 - **GPX Export**: Download your generated route as a GPX file compatible with Strava, Garmin, and other fitness apps.
-- **Strava Integration**: Push routes directly to Strava with one click - no GPX download needed.
+- **Strava Export**: One click downloads the GPX and opens Strava's route page, ready for you to import it.
 - **Install as App**: Progressive Web App (PWA) support - install Routista on your mobile device for an app-like experience.
 - **Privacy Focused**: All processing happens in your browser (client-side) or securely.
 - **Completely Free**: No paywalls or subscriptions. Supported by coffee! ☕
@@ -54,7 +54,7 @@ Built with modern web technologies:
 -   **Caching**: [Upstash Redis](https://upstash.com/) (optional)
 -   **Error Tracking**: [Sentry](https://sentry.io/) (optional)
 -   **Analytics**: [PostHog](https://posthog.com/) (anonymous usage data)
--   **Testing**: [Vitest](https://vitest.dev/) & [Puppeteer](https://pptr.dev/) (E2E)
+-   **Testing**: [Vitest](https://vitest.dev/), plus [Playwright](https://playwright.dev/) scripts run by hand against deployments
 -   **Deployment**: [Vercel](https://vercel.com/)
 -   **Internationalization**: [next-intl](https://next-intl-docs.vercel.app/)
 
@@ -62,14 +62,15 @@ Built with modern web technologies:
 
 ### Prerequisites
 
--   Node.js (v18+)
+-   Node.js 24 (see `.nvmrc`)
 -   npm
 
 ### Installation
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/routista.antigravity.git
+git clone https://github.com/JakubAnderwald/routista.git
+cd routista
 
 # Install dependencies
 npm install
@@ -102,8 +103,8 @@ See [`docs/technical/ARCHITECTURE.md`](docs/technical/ARCHITECTURE.md#deployment
 # Run automated tests
 npm test
 
-# Run browser automation tests (see docs/technical/AUTOMATED_TESTING.md)
-npm run test:e2e
+# Check a deployment in a real browser (setup: docs/technical/AUTOMATED_TESTING.md)
+node tests/e2e/preview-smoke.mjs https://www.routista.eu
 ```
 
 ## Contributing 🤝

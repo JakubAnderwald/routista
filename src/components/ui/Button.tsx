@@ -2,9 +2,6 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-// I don't have cva or radix-slot installed yet, let me install them or just write a simple button for now.
-// Actually, I'll stick to simple for now to avoid over-engineering, but I'll use the cn helper.
-
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
     variant?: "primary" | "secondary" | "outline" | "ghost";
     size?: "sm" | "md" | "lg";

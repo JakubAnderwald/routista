@@ -29,9 +29,9 @@ import { chromium, errors } from 'playwright';
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { allowPreview } from './bypass.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = join(HERE, '..', '..');
 
 const baseUrl = process.argv[2];
 const label = process.argv[3];
@@ -137,16 +137,6 @@ const CASES = [
         mode: 'Walk',
     },
 ];
-
-function bypassSecret() {
-    if (process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
-        return process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-    }
-    const envFile = join(REPO_ROOT, '.env.local');
-    if (!existsSync(envFile)) return null;
-    const match = readFileSync(envFile, 'utf-8').match(/^VERCEL_AUTOMATION_BYPASS_SECRET=(.*)$/m);
-    return match ? match[1].trim() : null;
-}
 
 /** Sets a React-controlled input, which ignores a plain value assignment. */
 async function setReactInput(page, selector, value) {
@@ -277,11 +267,10 @@ async function runCase(page, testCase) {
 mkdirSync(outDir, { recursive: true });
 
 const browser = await chromium.launch();
-const secret = bypassSecret();
 const context = await browser.newContext({
     viewport: { width: 1280, height: 900 },
-    extraHTTPHeaders: secret ? { 'x-vercel-protection-bypass': secret } : {},
 });
+await allowPreview(context, baseUrl);
 const page = await context.newPage();
 
 const only = process.env.MATRIX_ONLY;

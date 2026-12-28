@@ -51,6 +51,9 @@ ln -sfn /tmp/pw/node_modules/playwright-core node_modules/playwright-core
 
 ### The preview bypass secret
 
+`tests/e2e/bypass.mjs` exchanges it for a cookie on the deployment's own host. Never put it in
+Playwright's `extraHTTPHeaders`, which would also send it to map tile and analytics servers.
+
 Preview deployments sit behind Vercel's SSO wall (`ssoProtection` is
 `all_except_custom_domains`), so every preview URL redirects to `vercel.com/sso-api` and
 is unreachable to any script. Only the custom domain (`www.routista.eu`) is public.

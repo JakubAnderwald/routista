@@ -365,6 +365,13 @@ export const RIVER_CROSSING = {
      */
     overpassBackgroundTimeoutMs: 90_000,
 
+    /**
+     * Wait before the background retry asks again, doubled each time and kept
+     * within `overpassBackgroundTimeoutMs`. When every instance refuses at once,
+     * that makes four tries: at 0, 10, 30 and 70 s.
+     */
+    overpassBackgroundRetryDelayMs: 10_000,
+
     /** Entries kept in the per-process OSM cache before the oldest is dropped. */
     maxMemoryCacheEntries: 16,
 

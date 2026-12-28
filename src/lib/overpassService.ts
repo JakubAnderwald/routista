@@ -156,6 +156,30 @@ export async function getWaterAndBridges(
 }
 
 /**
+ * Looks an area up again until it answers or the background budget runs out.
+ *
+ * Busy instances often refuse within a second, so a single try right after the
+ * request-path failure would meet the same overload and leave the budget unused.
+ *
+ * @param bbox - Bounding box as `[south, west, north, east]`.
+ * @returns Water and bridge geometry.
+ * @throws OverpassQueryError when the budget is spent or a retry cannot help.
+ */
+async function fetchWithinBackgroundBudget(bbox: [number, number, number, number]): Promise<FeatureCollection> {
+    const deadline = Date.now() + RIVER_CROSSING.overpassBackgroundTimeoutMs;
+
+    for (let waitMs: number = RIVER_CROSSING.overpassBackgroundRetryDelayMs; ; waitMs *= 2) {
+        try {
+            return await fetchWaterAndBridges(bbox, deadline - Date.now(), 1, overpassEndpoints());
+        } catch (error) {
+            const retryable = error instanceof OverpassQueryError && error.retryable;
+            if (!retryable || Date.now() + waitMs >= deadline) throw error;
+            await new Promise(resolve => setTimeout(resolve, waitMs));
+        }
+    }
+}
+
+/**
  * Retries a failed lookup after the response has gone out, with a longer
  * budget, and caches the answer so the next route in the area is repaired.
  *
@@ -170,7 +194,7 @@ function scheduleBackgroundFill(key: string, bbox: [number, number, number, numb
     backgroundFills.add(key);
 
     const run = () =>
-        fetchWaterAndBridges(bbox, RIVER_CROSSING.overpassBackgroundTimeoutMs, 1, overpassEndpoints())
+        fetchWithinBackgroundBudget(bbox)
             .then(collection => storeCollection(key, collection))
             .then(() => console.log(`[Overpass] Background fill cached ${key}`))
             .catch(error =>
@@ -328,11 +352,11 @@ export class OverpassQueryError extends Error {
 
     /**
      * Whether another attempt could help: the old single-endpoint rule, where
-     * busy (429), slow (504) and network failures clear on their own but other
-     * HTTP errors, such as a 400 for a bad query, will not.
+     * busy (429, or 502 from overpass-api.de), slow (504) and network failures clear
+     * on their own but other HTTP errors, such as a 400 for a bad query, will not.
      */
     get retryable(): boolean {
-        return this.failures.some(f => f.status === undefined || f.status === 429 || f.status === 504);
+        return this.failures.some(f => f.status === undefined || [429, 502, 504].includes(f.status));
     }
 }
 

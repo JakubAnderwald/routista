@@ -362,7 +362,7 @@ export default function CreateClient() {
                     )}
 
                     {step === "area" && (
-                        <div className="flex flex-col h-[60vh] md:h-[600px]">
+                        <div className="flex flex-col md:h-[600px]">
                             <h2 className="text-2xl font-bold mb-4 dark:text-white">
                                 {variant === 'A' ? t('area.title') : t('area.titleCombined')}
                             </h2>
@@ -424,7 +424,7 @@ export default function CreateClient() {
                     )}
 
                     {step === "result" && (
-                        <div className="flex flex-col h-[60vh] md:h-[600px]">
+                        <div className="flex flex-col md:h-[600px]">
                             <h2 className="text-2xl font-bold mb-4 dark:text-white">{t('result.title')}</h2>
 
                             {stats && (
@@ -444,12 +444,12 @@ export default function CreateClient() {
                                 </div>
                             )}
 
-                            <div className="flex-1 bg-gray-100 dark:bg-gray-950 rounded-xl overflow-hidden border border-gray-200 dark:border-gray-800">
+                            <div className="h-[max(16rem,40vh)] md:h-auto md:flex-1 md:min-h-0 bg-gray-100 dark:bg-gray-950 rounded-xl overflow-hidden border border-gray-200 dark:border-gray-800">
                                 {routeData && <ResultMap ref={resultMapRef} center={center} zoom={13} routeData={routeData} />}
                             </div>
-                            <div className="flex justify-between mt-6">
+                            <div className="flex flex-wrap justify-between gap-3 mt-6">
                                 <Button data-testid="result-back-button" variant="outline" onClick={() => setStep(variant === 'A' ? "mode" : "area")}>{t('result.back')}</Button>
-                                <div className="flex gap-3 items-center">
+                                <div className="flex flex-wrap gap-3 items-center">
                                     <Button data-testid="result-share-button" variant="outline" onClick={() => setIsShareModalOpen(true)}>{t('result.share')}</Button>
                                     <StravaButton routeData={routeData} />
                                     <Button data-testid="result-download-button" onClick={handleDownload}>{t('result.download')}</Button>

@@ -220,8 +220,9 @@ export function AreaSelector({ onAreaSelect, initialCenter = [51.505, -0.09], in
 
     return (
         <div className="flex flex-col w-full h-full">
-            {/* Map Container */}
-            <div className="relative flex-1 min-h-0">
+            {/* Map Container. Phones: a height of its own and the page scrolls, or the controls
+                squeeze the map to nothing. md and up: fills the fixed-height parent. */}
+            <div className="relative h-[max(16rem,40vh)] md:h-auto md:flex-1 md:min-h-0">
                 <DynamicMap center={center} zoom={13} className="w-full h-full">
                     <MapController onCenterChange={setCenter} isProgrammaticMoveRef={isProgrammaticMoveRef} />
                     <RecenterMap center={center} radius={radius} isProgrammaticMoveRef={isProgrammaticMoveRef} />

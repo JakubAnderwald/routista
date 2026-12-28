@@ -83,6 +83,10 @@ Sentry.init({
             // Additional Replay configuration goes in here, for example:
             maskAllText: true,
             blockAllMedia: true,
+            // Undo in the shape editor only changes the drawing <svg>, whose contents
+            // blockAllMedia hides from Replay. Replay sees no DOM change after the click, so
+            // fast undoing was reported as a rage click (Sentry ROUTISTA-B).
+            slowClickIgnoreSelectors: ['[data-testid="shape-undo-button"]'],
         }),
     ],
 });

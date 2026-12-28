@@ -10,7 +10,8 @@ let initHandled = false;
 export function isLocalhost(): boolean {
   if (typeof window === 'undefined') return true;
   const hostname = window.location.hostname;
-  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+  // Browsers report IPv6 hosts in brackets: http://[::1]:3000 has the hostname '[::1]'
+  return ['localhost', '127.0.0.1', '::1', '[::1]'].includes(hostname);
 }
 
 /**

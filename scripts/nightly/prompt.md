@@ -34,7 +34,7 @@ Skip what the input doesn't contain. If time runs short, finish what you started
    - Can't work yet, such as a package whose peers don't support it: comment why and add `nightly-hold`.
      Already on hold: check whether the reason is gone, and remove the label if so.
 5. **`sentry`**, at most 3 issues, most users and events first. Find the root cause in the code; don't
-   guess from the title. Then one of:
+   guess from the title. One issue can hold different errors: check `recentEvents`. Then one of:
    - **Bug**: fix it with a regression test that fails without the fix. Put `Fixes ROUTISTA-X` in the
      commit. After the merge: `node scripts/nightly/sentry-done.mjs ROUTISTA-X fixed <merge commit>`.
    - **Noise**, or the app working as intended: filter it as narrowly as possible, or leave it, and

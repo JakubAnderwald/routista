@@ -40,7 +40,11 @@ function trimEvent(event) {
 async function sentryIssues() {
     const query = `query=is:unresolved&project=${SENTRY_PROJECT}&environment=production&statsPeriod=30d&limit=50`;
     const issues = await Promise.all((await sentry(`/issues/?${query}`)).map(async (issue) => {
-        const event = trimEvent(await sentry(`/issues/${issue.id}/events/latest/?environment=production`));
+        const [latest, recent] = await Promise.all([
+            sentry(`/issues/${issue.id}/events/latest/?environment=production`),
+            sentry(`/issues/${issue.id}/events/?environment=production&per_page=50`),
+        ]);
+        const event = trimEvent(latest);
         return {
             id: issue.id,
             shortId: issue.shortId,
@@ -52,6 +56,8 @@ async function sentryIssues() {
             link: issue.permalink,
             release: event.release,
             event,
+            // One issue can hold different errors; the latest event alone hides that.
+            recentEvents: recent.map((e) => ({ date: e.dateCreated, message: (e.title || e.message || '').slice(0, 200) })),
         };
     }));
 

@@ -92,10 +92,10 @@ main() {
     "Bash(gh pr close:*)" "Bash(gh issue create:*)" "Bash(gh issue comment:*)" "Bash(gh issue edit:*)" "Bash(gh issue close:*)")
   local denied; denied="$(IFS=,; echo "${deny[*]}")"
   { echo "Mode: $([[ "$DRY_RUN" == 1 ]] && echo "DRY RUN. Analyse and plan fixes, but push, merge and post nothing." || echo REAL)"
-    echo "Now: $(date '+%A %F %H:%M'). Finish by $(date -v+"$((SESSION_TIMEOUT_SEC - 900))"S '+%H:%M')."
+    echo "Now: $(date '+%A %F %H:%M'). Finish by $(date -r "$(($(date +%s) + SESSION_TIMEOUT_SEC - 900))" '+%H:%M')."
     echo; cat "$HERE/prompt.md"
   } | limited "$SESSION_TIMEOUT_SEC" claude -p --permission-mode auto --no-chrome --strict-mcp-config \
-      --allowedTools "Bash(node scripts/nightly/merge.mjs:*),Bash(node scripts/nightly/sentry-done.mjs:*),Write(.nightly/report.md)" \
+      --allowedTools "Bash(node scripts/nightly/merge.mjs:*),Bash(node scripts/nightly/sentry-done.mjs:*),Edit(.nightly/report.md)" \
       --disallowedTools "$denied" >> "$LOG" 2>&1
   rc=$?
   log "Session ended with exit $rc"

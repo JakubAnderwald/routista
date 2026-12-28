@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { hashCoordinates, getRadarRoute, getRadarAutocomplete, chunkWaypoints } from '../../src/lib/radarService';
 import { calculateRouteLength } from '../../src/lib/geoUtils';
+import { NoRouteError } from '../../src/lib/routeErrors';
 
 // Mock the Redis module; set is shared so a test can check what was cached.
 const mockRedisSet = vi.hoisted(() => vi.fn());
@@ -504,6 +505,27 @@ describe('radarService', () => {
                 expect(mockRedisSet).not.toHaveBeenCalled();
             });
 
+            it.each([
+                ['times out', false],
+                ['succeeds', true],
+            ])('in an area too big to look up, caches only when the re-route %s', async (_label, succeeds) => {
+                vi.stubEnv('NEXT_PUBLIC_RADAR_LIVE_PK', 'test-api-key');
+                vi.stubEnv('KV_REST_API_URL', 'https://redis.example');
+                vi.stubEnv('KV_REST_API_TOKEN', 'token');
+                // The same zig-zag, 100 times larger.
+                const large: [number, number][] = [[51.0, -1.0], [51.1, -0.9], [51.0, -0.1], [51.1, 0.0]];
+                const leg = (a: number, b: number) => [[large[a][1], large[a][0]], [large[b][1], large[b][0]]];
+                mockFetch.mockResolvedValueOnce(radarResponse([leg(0, 1), leg(1, 2), leg(2, 3)]));
+                if (succeeds) mockFetch.mockResolvedValueOnce(radarResponse([leg(0, 3)]));
+                else mockFetch.mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'));
+
+                await getRadarRoute({ coordinates: large, mode: 'foot-walking' });
+
+                expect(mockGetWaterAndBridges).not.toHaveBeenCalled();
+                expect(mockFetch).toHaveBeenCalledTimes(2);
+                expect(mockRedisSet).toHaveBeenCalledTimes(succeeds ? 1 : 0);
+            });
+
             it('still caches when the lookup succeeded', async () => {
                 vi.stubEnv('NEXT_PUBLIC_RADAR_LIVE_PK', 'test-api-key');
                 vi.stubEnv('KV_REST_API_URL', 'https://redis.example');
@@ -634,22 +656,70 @@ describe('radarService', () => {
             expect(callUrl).toContain('mode=car');
         });
 
-        it('should return fallback when no routes returned', async () => {
+        it('fails instead of drawing a straight line when Radar has no route', async () => {
             vi.stubEnv('NEXT_PUBLIC_RADAR_LIVE_PK', 'test-api-key');
+            mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ routes: [] }) });
 
-            mockFetch.mockResolvedValueOnce({
-                ok: true,
-                json: async () => ({ routes: [] }),
-            });
-
-            const result = await getRadarRoute({
+            await expect(getRadarRoute({
                 coordinates: [[51.5, -0.1], [51.51, -0.09]],
                 mode: 'foot-walking',
+            })).rejects.toThrow(NoRouteError);
+        });
+
+        it.each([
+            ['no routes', { routes: [] }],
+            ['a route without geometry', { routes: [{ distance: { value: 1 } }] }],
+        ])('fails, uncached, when one chunk of several comes back with %s', async (_label, body) => {
+            vi.stubEnv('NEXT_PUBLIC_RADAR_LIVE_PK', 'test-api-key');
+            vi.stubEnv('KV_REST_API_URL', 'https://redis.example');
+            vi.stubEnv('KV_REST_API_TOKEN', 'token');
+            mockFetch.mockImplementation(async (url: string) => {
+                if (mockFetch.mock.calls.length === 2) return { ok: true, json: async () => body };
+                const points = new URL(url).searchParams.get('locations')!.split('|').map(p => p.split(',').map(Number));
+                return {
+                    ok: true,
+                    json: async () => ({
+                        routes: [{
+                            distance: { value: 1000 },
+                            duration: { value: 100 },
+                            geometry: { type: 'LineString', coordinates: points.map(([lat, lng]) => [lng, lat]) },
+                        }],
+                    }),
+                };
+            });
+            // Zig-zag so simplification keeps every point: three chunks.
+            const coordinates = Array.from({ length: 30 }, (_, i): [number, number] => [52 + i * 0.002, 21 + (i % 2) * 0.004]);
+
+            await expect(getRadarRoute({ coordinates, mode: 'driving-car' })).rejects.toThrow(NoRouteError);
+            expect(mockFetch).toHaveBeenCalledTimes(2);
+            expect(mockRedisSet).not.toHaveBeenCalled();
+            mockFetch.mockReset();
+        });
+
+        it('recognises a "Route not found" error from Radar', async () => {
+            vi.stubEnv('NEXT_PUBLIC_RADAR_LIVE_PK', 'test-api-key');
+            mockFetch.mockResolvedValueOnce({
+                ok: false,
+                status: 400,
+                statusText: 'Bad Request',
+                text: async () => 'Route not found',
             });
 
-            // Should return fallback straight line
-            expect(result.type).toBe('FeatureCollection');
-            expect(result.features).toHaveLength(1);
+            await expect(getRadarRoute({
+                coordinates: [[51.5, -0.1], [51.51, -0.09]],
+                mode: 'foot-walking',
+            })).rejects.toThrow(NoRouteError);
+        });
+
+        it('gives every Radar request a time limit', async () => {
+            vi.stubEnv('NEXT_PUBLIC_RADAR_LIVE_PK', 'test-api-key');
+            mockFetch.mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'));
+
+            await expect(getRadarRoute({
+                coordinates: [[51.5, -0.1], [51.51, -0.09]],
+                mode: 'foot-walking',
+            })).rejects.toThrow('timed out');
+            expect(mockFetch.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
         });
     });
 

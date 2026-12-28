@@ -109,6 +109,28 @@ describe("route pipeline", () => {
             expect(recorder.calls.every(url => url.includes("api.radar.io"))).toBe(true);
         });
 
+        it("keeps Radar's own route, uncached, when the repair's re-route fails", async () => {
+            useWaterFixture(SCENARIO.city);
+            const replay = replayFetch(loadRadarFixture(SCENARIO.id));
+            const waypoints = await scenarioWaypoints(SCENARIO);
+            // Replay the detection pass, then have Radar find no route for the moved waypoints.
+            let repairing = false;
+            const reroute = vi.fn(async () => new Response(JSON.stringify({ routes: [] })));
+            vi.stubGlobal("fetch", ((input: RequestInfo | URL, init?: RequestInit) =>
+                repairing ? reroute() : replay(input, init)) as typeof fetch);
+            const log = vi.spyOn(console, "log");
+
+            const route = await getRadarRoute({ coordinates: waypoints, mode: SCENARIO.mode }, stage => {
+                if (stage === "river-check-done") repairing = true;
+            });
+
+            expect(reroute).toHaveBeenCalledOnce();
+            expect(calculateRouteLength(route)).toBeGreaterThan(0);
+            expect(route.features[0].properties?.riverCrossing).toBeUndefined();
+            expect(log.mock.calls.flat().join("\n")).toContain("Not caching");
+            log.mockRestore();
+        });
+
         it("makes no extra request when there is nothing to repair", async () => {
             const madrid = scenarioById("madrid-square-foot");
             useWaterFixture(madrid.city);

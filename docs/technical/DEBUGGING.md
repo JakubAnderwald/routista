@@ -70,7 +70,7 @@ The `radarService.ts` file returns a mock response if no Radar API key is config
 
 ### Common API Issues
 - **429 Too Many Requests:** The free tier has limits. Wait a minute or check your Radar dashboard.
-- **Route not found:** Points may be too far apart or in non-navigable areas. Try a different location or transportation mode.
+- **No route found (`code: "no-route"`):** Points may be too far apart or in non-navigable areas. Try a different location or transportation mode.
 - **Chunk failures:** If one chunk fails, the entire route fails. Check console for specific error messages.
 
 ## Caching (Upstash Redis)
@@ -102,8 +102,8 @@ route:{mode}:{hash}
 ### Rate Limit Logs
 | Log Message | Meaning |
 |-------------|---------|
-| `[RateLimit] ALLOWED {ip}: {count}/{limit}` | Request allowed |
-| `[RateLimit] BLOCKED {ip}: {count}/{limit}` | Request blocked (429 returned) |
+| `[RateLimit] ALLOWED: {count}/{limit}` | Request allowed |
+| `[RateLimit] BLOCKED: {count}/{limit}` | Request blocked (429 returned) |
 | `[RateLimit] Redis not configured...` | No Redis, rate limiting disabled |
 
 ### Testing Rate Limits
@@ -134,7 +134,7 @@ minute, so run it when nobody else on that network is using the app.
 ```bash
 for i in $(seq 1 11); do
   curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'content-type: application/json' \
-    --data '{}' <deployment>/api/radar/autocomplete
+    --data '{}' <deployment>/api/radar/directions
 done
 ```
 The `{}` body fails validation with a `400` before Radar is called, so this costs no Radar
@@ -155,7 +155,7 @@ Malformed requests (invalid JSON, a body that is not an object, bad `coordinates
 and are deliberately not reported, so they cannot serve as a probe.
 
 ### Rate Limit Blocks in Sentry
-Blocked requests appear as warnings with level "warning" and message "Rate limit exceeded". Check `extra` data for IP and path.
+Blocked requests appear as warnings with level "warning" and message "Rate limit exceeded". Check `extra` for the path and bucket. The client's IP is deliberately left out.
 
 ### Browser-Extension Errors Are Dropped
 The client SDK drops errors raised by browser extensions before sending them. These are content scripts running inside our page, such as Safari's "Invalid call to runtime.sendMessage(). Tab not found." (ROUTISTA-5). The lists are `ignoreErrors` (messages) and `denyUrls` (extension script URLs) in `instrumentation-client.ts`. If a new extension message shows up in Sentry, add a pattern there and a case to `tests/unit/sentryConfig.test.ts`. Don't add a pattern broad enough to swallow our own errors.

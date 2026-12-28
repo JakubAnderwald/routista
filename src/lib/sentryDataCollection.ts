@@ -40,7 +40,7 @@ const SDK11_CATEGORIES = {
  * the request headers and cookies, unfiltered apart from the IP headers. SDK 11 applies the
  * policy there too, so after the upgrade those events get narrower.
  *
- * Not governed by this object: the explicit `extra.ip` in `src/lib/apiRateLimit.ts`, and the
+ * Not governed by this object: the
  * `query` and `locations` params of outgoing Radar requests, which reach breadcrumbs and
  * spans on both SDK versions.
  */

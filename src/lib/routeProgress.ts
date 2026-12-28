@@ -11,6 +11,7 @@
  */
 
 import type { FeatureCollection } from "geojson";
+import type { RouteErrorCode } from "./routeErrors";
 
 /** Media type that opts a request into the streamed protocol. */
 export const ROUTE_STREAM_CONTENT_TYPE = "application/x-ndjson";
@@ -32,7 +33,7 @@ export type RouteProgressCallback = (stage: RouteProgressStage) => void;
 export type RouteStreamMessage =
     | { type: "progress"; stage: RouteProgressStage }
     | { type: "result"; data: FeatureCollection }
-    | { type: "error"; error: string };
+    | { type: "error"; error: string; code?: RouteErrorCode };
 
 /**
  * Serialises one message as an NDJSON line.

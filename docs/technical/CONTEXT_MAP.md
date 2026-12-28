@@ -65,6 +65,7 @@ This file maps concepts and features to their source of truth in the codebase. U
 *   `overpassService.ts`: OSM water and bridge fetching, with Redis caching and a hedged race across fallback Overpass instances (`queryWithFallback`).
 *   `redisClient.ts`: Shared Upstash Redis client. Returns null when unconfigured.
 *   `apiRequest.ts`: Request-body validation for the API routes: `readJsonObject`, `isCoordinateList`, `badRequest`. Malformed requests get a 400 and stay out of Sentry.
+*   `routeErrors.ts`: `NoRouteError` and the `code` the directions endpoint returns with a failure.
 *   `imageProcessingCore.ts`: **CRITICAL**. Platform-agnostic shape extraction algorithms (Otsu, boundary tracing).
 *   `imageProcessing.ts`: **CRITICAL**. Browser wrapper for image processing (uses Canvas API + core).
 *   `gpxGenerator.ts`: Utility for file export.

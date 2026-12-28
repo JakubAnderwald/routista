@@ -57,7 +57,7 @@
     "fast-glob": "file:./shims/fast-glob",
     "jsdom": "^31.3.0",
     "tailwindcss": "^4",
-    "typescript": "~6.0.3",
+    "typescript": "~7.1.2",
     "vitest": "^5.1.0"
   },
   "overrides": {

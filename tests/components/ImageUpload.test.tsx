@@ -117,7 +117,7 @@ describe('ImageUpload', () => {
             await waitFor(() => {
                 expect(screen.getByTestId('image-upload-preview')).toBeInTheDocument();
             });
-            expect(screen.getByAltText('Preview')).toBeInTheDocument();
+            expect(screen.getByAltText('previewAlt')).toBeInTheDocument();
         });
     });
 

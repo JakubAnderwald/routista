@@ -111,7 +111,7 @@ export function ImageUpload({ onImageSelect, className, testId = "image-upload" 
                 <div data-testid={`${testId}-preview`} className="relative rounded-xl overflow-hidden border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 min-h-[300px] flex items-center justify-center">
                     <Image
                         src={preview}
-                        alt="Preview"
+                        alt={t('previewAlt')}
                         width={400}
                         height={400}
                         className="max-w-full max-h-[400px] object-contain"

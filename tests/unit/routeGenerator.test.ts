@@ -292,6 +292,23 @@ describe('routeGenerator', () => {
             await expect(generateRoute(options)).rejects.toThrow('Route not found');
         });
 
+        it('carries the code of an error line', async () => {
+            mockFetch.mockResolvedValueOnce(ndjsonResponse(['{"type":"error","error":"none","code":"no-route"}\n']));
+
+            await expect(generateRoute(options)).rejects.toMatchObject({ code: 'no-route' });
+        });
+
+        it.each([
+            ['a rate limit', 429, async () => ({ error: 'Too many requests' }), 'rate-limited'],
+            ['a coded failure', 422, async () => ({ error: 'none', code: 'no-route' }), 'no-route'],
+            ['an uncoded failure', 400, async () => ({ error: 'bad' }), 'failed'],
+            ['a page that is not JSON', 504, async () => { throw new SyntaxError('<'); }, 'failed'],
+        ])('gives %s its code', async (_label, status, json, code) => {
+            mockFetch.mockResolvedValueOnce({ ok: false, status, statusText: 'x', json });
+
+            await expect(generateRoute(options)).rejects.toMatchObject({ code });
+        });
+
         it('falls back to a generic message for an empty error', async () => {
             mockFetch.mockResolvedValueOnce(ndjsonResponse(['{"type":"error","error":""}\n']));
 

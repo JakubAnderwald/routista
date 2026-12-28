@@ -17,6 +17,7 @@ import { ShareModal } from "@/components/ShareModal";
 import { StravaButton } from "@/components/StravaButton";
 import { track, startTiming, type ShapeSource } from "@/lib/analytics";
 import type { ResultMapRef } from "@/components/ResultMap";
+import { routeErrorCodeOf, type ClientRouteErrorCode } from "@/lib/routeErrors";
 
 // Actually, react-leaflet components can be imported directly, but they must be rendered inside MapContainer.
 // Since Map is dynamic, we might need to pass a component that renders GeoJSON.
@@ -43,6 +44,13 @@ const ShapeEditor = dynamic(() => import("@/components/ShapeEditor").then(mod =>
 
 import { FeatureCollection } from "geojson";
 
+/** Message shown for each way route generation can fail. */
+const ERROR_MESSAGE_KEYS = {
+    'no-route': 'errors.noRoute',
+    'rate-limited': 'errors.rateLimited',
+    'failed': 'errors.failed',
+} as const satisfies Record<ClientRouteErrorCode, string>;
+
 export default function CreateClient() {
     const t = useTranslations('CreatePage');
     const variant = useABVariant();
@@ -54,7 +62,21 @@ export default function CreateClient() {
     const [riverCheckSlow, setRiverCheckSlow] = useState(false);
     const riverNoticeRef = useRef<DelayedNotice | null>(null);
     useEffect(() => () => riverNoticeRef.current?.cancel(), []);
-    const [image, setImage] = useState<File | null>(null);
+    // Object URL of the chosen image. Kept in a ref too, so it can be revoked on replace and unmount.
+    const [imageUrl, setImageUrl] = useState<string | null>(null);
+    const imageUrlRef = useRef<string | null>(null);
+    const replaceImageUrl = (url: string | null) => {
+        if (imageUrlRef.current) URL.revokeObjectURL(imageUrlRef.current);
+        imageUrlRef.current = url;
+    };
+    const mountedRef = useRef(false);
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+            replaceImageUrl(null);
+        };
+    }, []);
     const [center, setCenter] = useState<[number, number]>([51.505, -0.09]);
     const [radius, setRadius] = useState(1000);
     // For variant A, start with null mode; for variant B, default to foot-walking
@@ -85,7 +107,11 @@ export default function CreateClient() {
     };
     
     const handleImageSelect = async (file: File, source: ShapeSource = 'upload') => {
-        setImage(file);
+        // An example can finish downloading after the user left; nothing would revoke its URL.
+        if (!mountedRef.current) return;
+        const url = URL.createObjectURL(file);
+        replaceImageUrl(url);
+        setImageUrl(url);
         setShapeWarning(false);
         try {
             // Use 150 points for consistency with accuracy tests
@@ -105,7 +131,7 @@ export default function CreateClient() {
             const response = await fetch(`/${filename}`);
             const blob = await response.blob();
             const file = new File([blob], filename, { type: "image/png" });
-            handleImageSelect(file, 'upload');
+            await handleImageSelect(file, 'upload');
         } catch (e) {
             console.error("Failed to load test image", e);
         }
@@ -119,7 +145,7 @@ export default function CreateClient() {
             const blob = await response.blob();
             const mimeType = blob.type || "image/png";
             const file = new File([blob], filename, { type: mimeType });
-            handleImageSelect(file, 'upload');
+            await handleImageSelect(file, 'upload');
         } catch (e) {
             console.error("Failed to load image from data URL", e);
         }
@@ -131,7 +157,7 @@ export default function CreateClient() {
             const blob = await response.blob();
             const file = new File([blob], filename.split('/').pop() || "example.png", { type: "image/png" });
             // Pass 'example' as source to track analytics correctly
-            handleImageSelect(file, 'example');
+            await handleImageSelect(file, 'example');
         } catch (e) {
             console.error("Failed to load example image", e);
             alert(t('upload.error'));
@@ -235,16 +261,8 @@ export default function CreateClient() {
                 error_message: error instanceof Error ? error.message : 'Unknown error',
             });
 
-            const errorKey = variant === 'A' ? 'mode.error' : 'area.error';
-            let message = t(errorKey);
-            if (error instanceof Error) {
-                if (error.message.includes("Route not found")) {
-                    message = "Could not find a valid route for this shape with the selected mode. Try:\n• Using a simpler shape\n• Selecting a different transportation mode\n• Choosing a smaller area";
-                } else {
-                    message = error.message;
-                }
-            }
-            alert(message);
+            // The error's own text is English and technical, so only its code picks the message.
+            alert(t(ERROR_MESSAGE_KEYS[routeErrorCodeOf(error)]));
             // Go back to the appropriate step based on variant
             setStep(variant === 'A' ? "mode" : "area");
         } finally {
@@ -335,7 +353,7 @@ export default function CreateClient() {
                                             onClick={() => setIsEditing(true)}
                                             data-testid="manual-draw-button"
                                         >
-                                            {image ? t('upload.editShape') : t('upload.drawManually')}
+                                            {imageUrl ? t('upload.editShape') : t('upload.drawManually')}
                                         </Button>
                                     </div>
 
@@ -352,7 +370,7 @@ export default function CreateClient() {
                             ) : (
                                 <div className="w-full h-[60vh] md:h-[600px] border border-gray-200 dark:border-gray-800 rounded-xl overflow-hidden">
                                     <ShapeEditor
-                                        imageSrc={image ? URL.createObjectURL(image) : null}
+                                        imageSrc={imageUrl}
                                         initialPoints={shapePoints?.map(p => ({ x: p[0], y: p[1] })) || []}
                                         onSave={handleShapeSave}
                                         onCancel={() => setIsEditing(false)}
@@ -488,7 +506,7 @@ export default function CreateClient() {
 
                 {/* Status indicators for test automation */}
                 <span data-testid="current-step" data-value={step}>{step}</span>
-                <span data-testid="has-image" data-value={!!image}>{String(!!image)}</span>
+                <span data-testid="has-image" data-value={!!imageUrl}>{String(!!imageUrl)}</span>
                 <span data-testid="has-shape-points" data-value={!!shapePoints}>{String(!!shapePoints)}</span>
                 <span data-testid="selected-mode" data-value={mode || ""}>{mode || "none"}</span>
                 <span data-testid="has-route" data-value={!!routeData}>{String(!!routeData)}</span>

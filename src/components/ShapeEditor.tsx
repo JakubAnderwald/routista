@@ -141,7 +141,7 @@ export function ShapeEditor({ imageSrc, initialPoints = [], onSave, onCancel }: 
                         /* eslint-disable-next-line @next/next/no-img-element */
                         <img
                             src={imageSrc}
-                            alt="Reference"
+                            alt={t('referenceAlt')}
                             className="max-w-full max-h-full w-auto h-auto object-contain opacity-50 pointer-events-none block"
                             draggable={false}
                         />

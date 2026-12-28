@@ -120,14 +120,17 @@
             "titleCombined": "Gebiet & Modus wählen",
             "back": "Zurück",
             "next": "Weiter: Modus wählen",
-            "generate": "Route berechnen",
-            "error": "Fehler bei der Routenberechnung. Bitte versuche es erneut."
+            "generate": "Route berechnen"
         },
         "mode": {
             "title": "Fortbewegungsart wählen",
             "back": "Zurück",
-            "generate": "Route berechnen",
-            "error": "Fehler bei der Routenberechnung. Bitte versuche es erneut."
+            "generate": "Route berechnen"
+        },
+        "errors": {
+            "noRoute": "Für diese Form wurde hier keine Route gefunden. Versuche eine einfachere Form, eine andere Fortbewegungsart oder ein kleineres Gebiet.",
+            "rateLimited": "Zu viele Routen in kurzer Zeit. Bitte warte eine Minute und versuche es erneut.",
+            "failed": "Fehler bei der Routenberechnung. Bitte versuche es erneut."
         },
         "processing": {
             "title": "Berechne...",
@@ -175,6 +178,7 @@
         "instruction": "Funktioniert am besten mit dunklen Formen auf hellem Hintergrund (z.B. schwarze Silhouetten, Strichzeichnungen, Logos).",
         "button": "Bild auswählen",
         "selected": "Bild ausgewählt",
+        "previewAlt": "Vorschau des ausgewählten Bildes",
         "warning": "Mehrere kleine Formen erkannt. Dies kann auf Schatten oder Rauschen hinweisen. Nutze die Schaltfläche 'Form bearbeiten' oder versuch es mit einem klareren Bild."
     },
     "ShapeEditor": {
@@ -185,7 +189,8 @@
         "instructionContinue": "Klicken für nächsten Punkt",
         "cancel": "Abbrechen",
         "save": "Form speichern",
-        "minPointsError": "Du brauchst mindestens 3 Punkte für eine Form."
+        "minPointsError": "Du brauchst mindestens 3 Punkte für eine Form.",
+        "referenceAlt": "Dein Bild als Zeichenvorlage"
     },
     "Header": {
         "home": "Startseite",

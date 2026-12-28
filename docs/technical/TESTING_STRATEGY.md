@@ -106,6 +106,7 @@ We follow the test pyramid approach, with more tests at the bottom (unit) and fe
 |-----------|----------|------------|
 | `ImageUpload.test.tsx` | 97% | Dropzone, file handling, preview, drag-drop, keyboard a11y |
 | `ModeSelector.test.tsx` | 100% | Mode selection, selected state styling |
+| `ShapeEditor.test.tsx` | 58% | Undo, clear, adding a point, save/cancel, Undo is on Replay's slow-click ignore list |
 | `ShareModal.test.tsx` | 82% | Platform selection, copy/download, close behavior |
 | `StravaButton.test.tsx` | 81% | Manual export flow (GPX download + opens Strava import page), error handling, states |
 
@@ -115,7 +116,6 @@ We follow the test pyramid approach, with more tests at the bottom (unit) and fe
 |-----------|----------|------------|
 | `AreaSelector.tsx` | P2 | Map interactions, search |
 | `ResultMap.tsx` | P2 | Route display |
-| `ShapeEditor.tsx` | P2 | Shape manipulation |
 
 **Setup (already configured):**
 ```bash

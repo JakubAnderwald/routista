@@ -160,6 +160,9 @@ Blocked requests appear as warnings with level "warning" and message "Rate limit
 ### Browser-Extension Errors Are Dropped
 The client SDK drops errors raised by browser extensions before sending them. These are content scripts running inside our page, such as Safari's "Invalid call to runtime.sendMessage(). Tab not found." (ROUTISTA-5). The lists are `ignoreErrors` (messages) and `denyUrls` (extension script URLs) in `instrumentation-client.ts`. If a new extension message shows up in Sentry, add a pattern there and a case to `tests/unit/sentryConfig.test.ts`. Don't add a pattern broad enough to swallow our own errors.
 
+### Rage Clicks on Buttons That Only Change an SVG
+Replay hides SVG contents (`blockAllMedia`), so fast clicks on a button that only updates an SVG are reported as a rage click even when the button works (ROUTISTA-B, the shape editor's Undo). Add such a button's `data-testid` to `slowClickIgnoreSelectors` in `instrumentation-client.ts`.
+
 ### Sentry Is Off Locally
 The SDK is disabled whenever the environment is `development`: off-Vercel, where `NEXT_PUBLIC_VERCEL_ENV` is absent, and under `vercel dev`. This holds even with `NEXT_PUBLIC_SENTRY_DSN` in `.env.local`. The org is on Sentry's Free plan, so local events and replays would use up the same monthly quota as real traffic.
 

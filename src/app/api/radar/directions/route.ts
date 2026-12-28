@@ -3,11 +3,13 @@ import { getRadarRoute } from "@/lib/radarService";
 import { withRateLimit } from "@/lib/apiRateLimit";
 import { badRequest, isCoordinateList, readJsonObject } from "@/lib/apiRequest";
 import * as Sentry from "@sentry/nextjs";
+import { RADAR_API } from "@/config";
+import { NoRouteError, type RouteErrorCode } from "@/lib/routeErrors";
 import { encodeRouteStreamMessage, ROUTE_STREAM_CONTENT_TYPE } from "@/lib/routeProgress";
 
 // No `maxDuration` here on purpose: the platform default (300 s on Fluid compute) covers the
 // typical worst case of a 35 s river check plus up to five chunked Radar passes (~125 s). It is
-// not a hard bound: Radar fetches have no timeout of their own. A lower limit would cut the
+// not a hard bound: each Radar request may take up to its own 20 s timeout. A lower limit would cut the
 // NDJSON stream off before its result or error line.
 
 /** Generates a Radar route for the posted `{ coordinates, mode }`, rate-limited per IP. */
@@ -18,8 +20,9 @@ export async function POST(request: NextRequest) {
 /**
  * Validates the body, then asks Radar for the route.
  *
- * Malformed requests get a 400 and are not reported to Sentry. A Radar failure or other
- * unexpected error gets a 500 and is reported with the endpoint and point count.
+ * Malformed or oversized requests get a 400 and are not reported to Sentry. A shape Radar has
+ * no route for gets a 422, any other failure a 500; both are reported with the endpoint and
+ * point count. The body's `code` says which it was.
  */
 async function generateRoute(request: NextRequest) {
     // A malformed request is the client's mistake: answer 400 and keep it out of Sentry.
@@ -31,6 +34,9 @@ async function generateRoute(request: NextRequest) {
     const { coordinates, mode } = parsed.body;
     if (!isCoordinateList(coordinates)) {
         return badRequest("coordinates must be an array of at least 2 [lat, lng] points");
+    }
+    if (coordinates.length > RADAR_API.maxRoutePoints) {
+        return badRequest(`coordinates must have at most ${RADAR_API.maxRoutePoints} points`);
     }
     // Unknown mode strings fall back to driving inside getRadarRoute; anything that is not a
     // string at all would throw there instead.
@@ -48,7 +54,8 @@ async function generateRoute(request: NextRequest) {
         return NextResponse.json(result);
 
     } catch (error: unknown) {
-        return NextResponse.json({ error: reportFailure(error, coordinates.length) }, { status: 500 });
+        const failure = reportFailure(error, coordinates.length);
+        return NextResponse.json(failure, { status: failure.code === "no-route" ? 422 : 500 });
     }
 }
 
@@ -68,7 +75,7 @@ function streamRoute(coordinates: [number, number][], mode: string | undefined):
                 );
                 send(encodeRouteStreamMessage({ type: "result", data }));
             } catch (error: unknown) {
-                send(encodeRouteStreamMessage({ type: "error", error: reportFailure(error, coordinates.length) }));
+                send(encodeRouteStreamMessage({ type: "error", ...reportFailure(error, coordinates.length) }));
             }
             controller.close();
         },
@@ -82,8 +89,11 @@ function streamRoute(coordinates: [number, number][], mode: string | undefined):
     });
 }
 
-/** Logs and reports a route failure to Sentry, returning the message for the client. */
-function reportFailure(error: unknown, coordinatesCount: number): string {
+/**
+ * Logs and reports a route failure to Sentry, returning what the client may see. Radar's own
+ * error text stays on the server.
+ */
+function reportFailure(error: unknown, coordinatesCount: number): { error: string; code: RouteErrorCode } {
     console.error("[API] Error generating route:", error);
 
     Sentry.captureException(error, {
@@ -93,5 +103,7 @@ function reportFailure(error: unknown, coordinatesCount: number): string {
         }
     });
 
-    return error instanceof Error ? error.message : "Internal Server Error";
+    return error instanceof NoRouteError
+        ? { error: error.message, code: "no-route" }
+        : { error: "Failed to generate route", code: "failed" };
 }

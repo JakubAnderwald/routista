@@ -76,7 +76,7 @@ State is primarily managed in the parent page (`src/app/create/page.tsx` or simi
 
 **Files:** `src/lib/radarService.ts`, `src/lib/redisClient.ts`
 
-**Cache key is versioned** (`route:v6:`; v6 dropped routes cached with a ferry leg while Overpass was failing). Bump it whenever a change makes previously cached
+**Cache key is versioned** (`route:v7:`; v7 dropped routes with a gap where Radar had no route). Bump it whenever a change makes previously cached
 routes wrong, or stale routes are served for up to 24 hours after a fix ships.
 
 ### OSM Water Data (Overpass, cached in Upstash Redis)
@@ -119,25 +119,32 @@ See `docs/technical/ISSUE_47_BASELINE.md`.
 
 ### Rate Limiting
 - IP-based rate limiting: 10 requests per minute per IP
-- Sliding window algorithm, applied inside each `/api/radar/*` route handler by `withRateLimit`.
+- Autocomplete has its own bucket: 60 requests per minute per IP
+- Sliding window kept in a Redis sorted set. One Lua script counts and records each request, so
+  parallel requests cannot all pass on the same count. Applied inside each `/api/radar/*` route handler by `withRateLimit`.
   It is not in middleware: there it made every API call two billed Vercel invocations
   (middleware + function) against the Hobby plan's Active CPU cap.
 - Returns 429 with `Retry-After` header when exceeded
-- Blocked requests logged to Sentry
+- Blocked requests logged to Sentry, without the client's IP
 
 **Files:** `src/lib/apiRateLimit.ts`, `src/lib/rateLimit.ts`, `src/app/api/radar/*/route.ts`
 
 ### API Request Validation
 - Malformed requests get a `400` with `{ error }` and are not reported to Sentry: invalid JSON,
   a body that is not an object, a missing or empty autocomplete `query`, `coordinates` that are
-  not at least two `[lat, lng]` points within ±90/±180, and a `mode` that is not a string.
+  not at least two `[lat, lng]` points within ±90/±180 or more than 500 of them
+  (`RADAR_API.maxRoutePoints`; every 10 can cost a Radar request), and a `mode` that is not a string.
   An unknown mode string still falls back to driving. Bots and scanners send these constantly; as `500`s they
   would fill Sentry with errors that are not ours.
-- Only failures past validation (Radar errors, unexpected exceptions) return `500` and go to
-  Sentry with the endpoint as context.
+- Only failures past validation go to Sentry, with the endpoint as context. The body carries a
+  `code` (`src/lib/routeErrors.ts`): `no-route` (`422`) when Radar has no route for part of the
+  shape, `failed` (`500`) for anything else. Radar's own error text is logged, never returned.
+- A chunk without a route fails the request. It used to be skipped, which joined its neighbours
+  with a straight line and cached that as a route.
+- Each Radar request has a time limit (`RADAR_API.directionsTimeoutMs`).
 - Rate limiting runs first, so malformed requests still count toward the per-IP limit.
 
-**Files:** `src/lib/apiRequest.ts`, `src/app/api/radar/*/route.ts`
+**Files:** `src/lib/apiRequest.ts`, `src/lib/routeErrors.ts`, `src/app/api/radar/*/route.ts`
 
 ### Error Tracking (Sentry)
 - Client, server, and edge runtime error capture

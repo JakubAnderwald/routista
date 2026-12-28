@@ -13,6 +13,18 @@ export const RADAR_API = {
     
     /** Delay between API calls in milliseconds (avoid rate limits) */
     delayBetweenChunksMs: 200,
+
+    /** Time limit for one directions request, so a stalled one cannot hold the function open */
+    directionsTimeoutMs: 20_000,
+
+    /** Time limit for one autocomplete request */
+    autocompleteTimeoutMs: 8_000,
+
+    /**
+     * Maximum points accepted by /api/radar/directions. An image gives about 150; every 10
+     * can cost a Radar request, so an uncapped body could trigger hundreds of them.
+     */
+    maxRoutePoints: 500,
 } as const;
 
 /**
@@ -30,17 +42,18 @@ export const CACHE = {
      * (issue #47); v3 the ones from before the spur cleanup; v4 the ones from
      * before the cleanup learned to see spurs that return on the other side of
      * the street; v5 the ones from before a cut was measured against the
-     * geometry it actually emits.
+     * geometry it actually emits; v7 the ones that skipped a chunk Radar had no
+     * route for.
      *
      * The rule this keeps proving: if the returned geometry changes at all, the
      * prefix has to move with it, or a deploy serves the previous version for
      * 24 hours. Both v4 and v5 were caught by a verification run coming back
      * byte-identical from a preview that had already shipped the new code.
      */
-    routeKeyPrefix: "route:v6:",
+    routeKeyPrefix: "route:v7:",
     
-    /** Key prefix for rate limit entries */
-    rateLimitKeyPrefix: "ratelimit:",
+    /** Key prefix for rate limit entries. v2 stores a sorted set; v1 stored a JSON array. */
+    rateLimitKeyPrefix: "ratelimit:v2:",
 } as const;
 
 /**

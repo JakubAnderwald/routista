@@ -1,15 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// Create hoisted mock functions
-const mockRedisGet = vi.hoisted(() => vi.fn());
-const mockRedisSet = vi.hoisted(() => vi.fn());
+const mockRedisEval = vi.hoisted(() => vi.fn());
 
 // Mock the Redis module with proper class
 vi.mock('@upstash/redis', () => {
     return {
         Redis: class MockRedis {
-            get = mockRedisGet;
-            set = mockRedisSet;
+            eval = mockRedisEval;
         },
     };
 });
@@ -97,149 +94,82 @@ describe('rateLimit', () => {
             expect(result.remaining).toBe(DEFAULT_RATE_LIMIT.limit);
         });
 
-        it('should allow first request when Redis is configured', async () => {
-            vi.stubEnv('KV_REST_API_URL', 'https://redis.example.com');
-            vi.stubEnv('KV_REST_API_TOKEN', 'test-token');
+        describe('with Redis', () => {
+            const config: RateLimitConfig = { limit: 10, windowSeconds: 60 };
 
-            // No previous requests
-            mockRedisGet.mockResolvedValueOnce(null);
-            mockRedisSet.mockResolvedValueOnce('OK');
+            beforeEach(() => {
+                vi.stubEnv('KV_REST_API_URL', 'https://redis.example.com');
+                vi.stubEnv('KV_REST_API_TOKEN', 'test-token');
+            });
 
-            const result = await checkRateLimit('test-ip');
+            it('allows a request the script counted, reporting what is left', async () => {
+                mockRedisEval.mockResolvedValueOnce([1, 6, Date.now()]);
 
-            expect(result.success).toBe(true);
-            expect(result.remaining).toBe(DEFAULT_RATE_LIMIT.limit - 1);
-        });
+                const result = await checkRateLimit('test-ip', config);
 
-        it('should allow request when under limit', async () => {
-            vi.stubEnv('KV_REST_API_URL', 'https://redis.example.com');
-            vi.stubEnv('KV_REST_API_TOKEN', 'test-token');
+                expect(result.success).toBe(true);
+                expect(result.remaining).toBe(4);
+            });
 
-            // 5 previous requests (under default limit of 10)
-            const now = Date.now();
-            const timestamps = Array.from({ length: 5 }, (_, i) => now - i * 1000);
-            mockRedisGet.mockResolvedValueOnce(timestamps);
-            mockRedisSet.mockResolvedValueOnce('OK');
+            it('blocks a request over the limit until the oldest one leaves the window', async () => {
+                // Redis returns sorted set scores as strings.
+                mockRedisEval.mockResolvedValueOnce([0, 10, '1700000000000']);
 
-            const result = await checkRateLimit('test-ip');
+                const result = await checkRateLimit('test-ip', config);
 
-            expect(result.success).toBe(true);
-            expect(result.remaining).toBe(DEFAULT_RATE_LIMIT.limit - 6); // 5 previous + 1 new
-        });
+                expect(result).toEqual({ success: false, remaining: 0, reset: 1_700_000_060 });
+            });
 
-        it('should block request when at limit', async () => {
-            vi.stubEnv('KV_REST_API_URL', 'https://redis.example.com');
-            vi.stubEnv('KV_REST_API_TOKEN', 'test-token');
+            it('counts and records in a single script call, so parallel requests cannot slip through', async () => {
+                mockRedisEval.mockResolvedValue([1, 1, Date.now()]);
+                const before = Date.now();
 
-            const config: RateLimitConfig = {
-                limit: 10,
-                windowSeconds: 60,
-            };
+                await checkRateLimit('test-ip', { limit: 5, windowSeconds: 30 });
+                await checkRateLimit('test-ip', { limit: 5, windowSeconds: 30 });
 
-            // 10 requests in the window (at limit)
-            const now = Date.now();
-            const timestamps = Array.from({ length: 10 }, (_, i) => now - i * 1000);
-            mockRedisGet.mockResolvedValueOnce(timestamps);
+                expect(mockRedisEval).toHaveBeenCalledTimes(2);
+                const [script, keys, [windowStart, now, limit, member, ttl]] = mockRedisEval.mock.calls[0];
+                expect(script).toContain('ZCARD');
+                expect(script).toContain('ZADD');
+                expect(keys).toEqual(['ratelimit:v2:test-ip']);
+                expect(now).toBeGreaterThanOrEqual(before);
+                expect(now - windowStart).toBe(30_000);
+                expect(limit).toBe(5);
+                expect(ttl).toBeGreaterThan(30);
+                // Two requests in the same millisecond must not overwrite each other.
+                expect(mockRedisEval.mock.calls[1][2][3]).not.toBe(member);
+            });
 
-            const result = await checkRateLimit('test-ip', config);
+            it('allows the request when Redis fails', async () => {
+                mockRedisEval.mockRejectedValueOnce(new Error('Redis connection failed'));
 
-            expect(result.success).toBe(false);
-            expect(result.remaining).toBe(0);
-        });
+                const result = await checkRateLimit('test-ip');
 
-        it('should allow request after old timestamps expire', async () => {
-            vi.stubEnv('KV_REST_API_URL', 'https://redis.example.com');
-            vi.stubEnv('KV_REST_API_TOKEN', 'test-token');
+                expect(result.success).toBe(true);
+                expect(result.remaining).toBe(DEFAULT_RATE_LIMIT.limit);
+            });
 
-            const config: RateLimitConfig = {
-                limit: 10,
-                windowSeconds: 60,
-            };
+            it('keeps the identifier, which holds the IP, out of the logs', async () => {
+                const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+                mockRedisEval.mockResolvedValueOnce([1, 1, 0]).mockResolvedValueOnce([0, 10, Date.now()]);
 
-            // All 10 timestamps are older than window
-            const now = Date.now();
-            const windowMs = config.windowSeconds * 1000;
-            const oldTimestamps = Array.from({ length: 10 }, (_, i) => now - windowMs - 1000 - i * 100);
-            mockRedisGet.mockResolvedValueOnce(oldTimestamps);
-            mockRedisSet.mockResolvedValueOnce('OK');
+                await checkRateLimit('203.0.113.7', config);
+                await checkRateLimit('203.0.113.7', config);
 
-            const result = await checkRateLimit('test-ip', config);
-
-            expect(result.success).toBe(true);
-            // All old timestamps filtered out, only new one counts
-            expect(result.remaining).toBe(config.limit - 1);
-        });
-
-        it('should allow request when Redis throws error', async () => {
-            vi.stubEnv('KV_REST_API_URL', 'https://redis.example.com');
-            vi.stubEnv('KV_REST_API_TOKEN', 'test-token');
-
-            mockRedisGet.mockRejectedValueOnce(new Error('Redis connection failed'));
-
-            const result = await checkRateLimit('test-ip');
-
-            // Should allow on error (graceful fallback)
-            expect(result.success).toBe(true);
-            expect(result.remaining).toBe(DEFAULT_RATE_LIMIT.limit);
-        });
-
-        it('should use custom rate limit config', async () => {
-            vi.stubEnv('KV_REST_API_URL', 'https://redis.example.com');
-            vi.stubEnv('KV_REST_API_TOKEN', 'test-token');
-
-            const customConfig: RateLimitConfig = {
-                limit: 5,
-                windowSeconds: 30,
-            };
-
-            mockRedisGet.mockResolvedValueOnce(null);
-            mockRedisSet.mockResolvedValueOnce('OK');
-
-            const result = await checkRateLimit('test-ip', customConfig);
-
-            expect(result.success).toBe(true);
-            expect(result.remaining).toBe(customConfig.limit - 1);
+                expect(log).toHaveBeenCalledTimes(2);
+                expect(log.mock.calls.flat().join()).not.toContain('203.0.113.7');
+            });
         });
 
         it('should work with Upstash naming convention', async () => {
             vi.stubEnv('UPSTASH_REDIS_REST_URL', 'https://upstash.example.com');
             vi.stubEnv('UPSTASH_REDIS_REST_TOKEN', 'upstash-token');
-
-            mockRedisGet.mockResolvedValueOnce(null);
-            mockRedisSet.mockResolvedValueOnce('OK');
+            mockRedisEval.mockResolvedValueOnce([1, 1, Date.now()]);
 
             const result = await checkRateLimit('test-ip');
 
+            expect(mockRedisEval).toHaveBeenCalledOnce();
             expect(result.success).toBe(true);
-        });
-
-        it('should filter mixed old and new timestamps correctly', async () => {
-            vi.stubEnv('KV_REST_API_URL', 'https://redis.example.com');
-            vi.stubEnv('KV_REST_API_TOKEN', 'test-token');
-
-            const config: RateLimitConfig = {
-                limit: 5,
-                windowSeconds: 60,
-            };
-
-            const now = Date.now();
-            const windowMs = config.windowSeconds * 1000;
-            
-            // Mix of old and new timestamps
-            const timestamps = [
-                now - 10000,       // Valid (10s ago)
-                now - 20000,       // Valid (20s ago)
-                now - windowMs - 1000, // Expired
-                now - windowMs - 2000, // Expired
-            ];
-            mockRedisGet.mockResolvedValueOnce(timestamps);
-            mockRedisSet.mockResolvedValueOnce('OK');
-
-            const result = await checkRateLimit('test-ip', config);
-
-            expect(result.success).toBe(true);
-            // 2 valid + 1 new = 3 total, so 5 - 3 = 2 remaining
-            expect(result.remaining).toBe(2);
         });
     });
 

@@ -23,6 +23,7 @@ vi.mock('@sentry/nextjs', () => ({
 
 import { getRadarRoute } from '../../src/lib/radarService';
 import * as Sentry from '@sentry/nextjs';
+import { NoRouteError } from '@/lib/routeErrors';
 
 describe('/api/radar/directions', () => {
     const mockGetRadarRoute = vi.mocked(getRadarRoute);
@@ -144,7 +145,8 @@ describe('/api/radar/directions', () => {
 
             expect(response.status).toBe(500);
             const data = await response.json();
-            expect(data.error).toBe('Radar API Error: 401 Unauthorized');
+            // Radar's own error text stays on the server.
+            expect(data).toEqual({ error: 'Failed to generate route', code: 'failed' });
         });
 
         it('should return 500 with generic message for non-Error exceptions', async () => {
@@ -159,7 +161,19 @@ describe('/api/radar/directions', () => {
 
             expect(response.status).toBe(500);
             const data = await response.json();
-            expect(data.error).toBe('Internal Server Error');
+            expect(data).toEqual({ error: 'Failed to generate route', code: 'failed' });
+        });
+
+        it('should return 422 with a no-route code when Radar has no route', async () => {
+            mockGetRadarRoute.mockRejectedValueOnce(new NoRouteError());
+
+            const response = await POST(createRequest({
+                coordinates: [[51.5, -0.1], [51.51, -0.09]],
+                mode: 'foot-walking',
+            }));
+
+            expect(response.status).toBe(422);
+            expect(await response.json()).toEqual({ error: 'No route found for this shape', code: 'no-route' });
         });
 
         it('should capture exception in Sentry on error', async () => {
@@ -230,6 +244,19 @@ describe('/api/radar/directions', () => {
             expect((await response.json()).error).toMatch(/coordinates/);
             expect(mockGetRadarRoute).not.toHaveBeenCalled();
             expect(Sentry.captureException).not.toHaveBeenCalled();
+        });
+
+        it('should return 400 for more points than the cap, before any Radar call', async () => {
+            const points = (n: number) => Array.from({ length: n }, (_, i) => [51 + i / 10_000, -0.1]);
+            mockGetRadarRoute.mockResolvedValue({ type: 'FeatureCollection', features: [] });
+
+            const over = await POST(createRequest({ coordinates: points(501), mode: 'foot-walking' }));
+            expect(over.status).toBe(400);
+            expect((await over.json()).error).toMatch(/at most 500 points/);
+            expect(mockGetRadarRoute).not.toHaveBeenCalled();
+
+            const atCap = await POST(createRequest({ coordinates: points(500), mode: 'foot-walking' }));
+            expect(atCap.status).toBe(200);
         });
 
         it.each([
@@ -388,11 +415,23 @@ describe('/api/radar/directions', () => {
 
             expect(response.status).toBe(200);
             expect(await linesOf(response)).toEqual([
-                { type: 'error', error: 'Radar API Error: 400 Bad Request' },
+                { type: 'error', error: 'Failed to generate route', code: 'failed' },
             ]);
             expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
                 extra: { endpoint: '/api/radar/directions', coordinatesCount: 2 },
             });
+        });
+
+        it('marks a missing route with its code', async () => {
+            mockGetRadarRoute.mockRejectedValueOnce(new NoRouteError());
+
+            const response = await POST(createStreamRequest({
+                coordinates: [[51.5, -0.1], [51.51, -0.09]],
+            }));
+
+            expect(await linesOf(response)).toEqual([
+                { type: 'error', error: 'No route found for this shape', code: 'no-route' },
+            ]);
         });
 
         it('uses a generic message for non-Error failures', async () => {
@@ -402,7 +441,9 @@ describe('/api/radar/directions', () => {
                 coordinates: [[51.5, -0.1], [51.51, -0.09]],
             }));
 
-            expect(await linesOf(response)).toEqual([{ type: 'error', error: 'Internal Server Error' }]);
+            expect(await linesOf(response)).toEqual([
+                { type: 'error', error: 'Failed to generate route', code: 'failed' },
+            ]);
         });
 
         it('still answers a malformed request with a plain 400', async () => {

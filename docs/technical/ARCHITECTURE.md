@@ -102,9 +102,10 @@ routes wrong, or stale routes are served for up to 24 hours after a fix ships.
   cuts ferry-edge length without making the route longer; otherwise Radar's route is kept.
   Measured live with Overpass unavailable: water on the London walking heart 7.2 km -> 3.0 km,
   on the star 3.5 km -> 0.45 km; the cycling heart is left as Radar drew it.
-- Background fill: a failed lookup is retried once after the response (`after()`), with a
-  90 s budget (`overpassBackgroundTimeoutMs`), and cached, so the next route in the area gets
-  the full bridge repair.
+- Background fill: a failed lookup is retried after the response (`after()`) and cached, so the
+  next route in the area gets the full bridge repair. Busy instances often refuse within a
+  second, so it asks again after 10, 20 and 40 s, all within one 90 s budget
+  (`overpassBackgroundTimeoutMs`).
 - Progress: a client sending `Accept: application/x-ndjson` to `/api/radar/directions` gets
   NDJSON (`src/lib/routeProgress.ts`): a `{"type":"progress","stage":"river-check"}` line when
   the OSM lookup starts and `river-check-done` when it ends, then one `result` or `error` line.

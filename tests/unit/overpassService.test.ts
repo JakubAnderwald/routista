@@ -343,6 +343,7 @@ describe("getWaterAndBridges", () => {
     });
 
     afterEach(() => {
+        vi.useRealTimers();
         vi.unstubAllEnvs();
         vi.restoreAllMocks();
     });
@@ -546,17 +547,75 @@ describe("getWaterAndBridges", () => {
     });
 
     it("does not start a second background fill while one is in flight", async () => {
+        vi.useFakeTimers();
         afterCallbacks.length = 0;
         redisGet.mockResolvedValue(null);
         mockFetch.mockResolvedValue({ ok: false, status: 504, text: async () => "slow" });
 
         await getWaterAndBridges([21.5, 21.5, 21.51, 21.51]);
-        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 120_000);
+        vi.setSystemTime(Date.now() + 120_000);
         await getWaterAndBridges([21.5, 21.5, 21.51, 21.51]);
 
         expect(afterCallbacks).toHaveLength(1);
         // A failed background fill only logs; it never throws.
-        await expect(afterCallbacks[0]()).resolves.toBeUndefined();
+        const fill = afterCallbacks[0]();
+        await vi.runAllTimersAsync();
+        await expect(fill).resolves.toBeUndefined();
+        redisGet.mockReset();
+    });
+
+    // ROUTISTA-9: all instances refused within a second, and so did the only background try.
+    it("asks again in the background when the instances are still at capacity", async () => {
+        vi.useFakeTimers();
+        afterCallbacks.length = 0;
+        redisGet.mockResolvedValue(null);
+        mockFetch.mockImplementation(async () => errorResponse(502, "at capacity"));
+
+        await getWaterAndBridges([22.5, 22.5, 22.51, 22.51]);
+        const fill = afterCallbacks[0]();
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(redisSet).not.toHaveBeenCalled();
+
+        mockFetch.mockImplementation(async () => okResponse(OVERPASS_RESPONSE));
+        await vi.advanceTimersByTimeAsync(RIVER_CROSSING.overpassBackgroundRetryDelayMs);
+        await fill;
+
+        expect(redisSet).toHaveBeenCalledOnce();
+        redisGet.mockReset();
+    });
+
+    it("stops the background retries once their budget is spent", async () => {
+        vi.useFakeTimers();
+        afterCallbacks.length = 0;
+        redisGet.mockResolvedValue(null);
+        mockFetch.mockImplementation(async () => errorResponse(502, "at capacity"));
+
+        await getWaterAndBridges([23.5, 23.5, 23.51, 23.51]);
+        mockFetch.mockClear();
+        const startedAt = Date.now();
+        const fill = afterCallbacks[0]();
+        await vi.runAllTimersAsync();
+        await fill;
+
+        // At 0, 10, 30 and 70 s; the next one would start past the 90 s budget.
+        expect(mockFetch).toHaveBeenCalledTimes(4 * RIVER_CROSSING.overpassEndpoints.length);
+        expect(Date.now() - startedAt).toBeLessThanOrEqual(RIVER_CROSSING.overpassBackgroundTimeoutMs);
+        redisGet.mockReset();
+    });
+
+    it("does not repeat a background query every instance rejected", async () => {
+        vi.useFakeTimers();
+        afterCallbacks.length = 0;
+        redisGet.mockResolvedValue(null);
+        mockFetch.mockImplementation(async () => errorResponse(400, "bad query"));
+
+        await getWaterAndBridges([24.5, 24.5, 24.51, 24.51]);
+        mockFetch.mockClear();
+        const fill = afterCallbacks[0]();
+        await vi.runAllTimersAsync();
+        await fill;
+
+        expect(mockFetch).toHaveBeenCalledTimes(RIVER_CROSSING.overpassEndpoints.length);
         redisGet.mockReset();
     });
 

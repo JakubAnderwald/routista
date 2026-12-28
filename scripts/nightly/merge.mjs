@@ -30,11 +30,14 @@ async function readPr() {
     const [owner, name] = REPO.split('/');
     const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
         pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{isResolved}}}}}`;
-    const [pr, files, threads] = await Promise.all([
-        gh('pr', 'view', String(number), '-R', REPO, '--json', FIELDS),
+    const pr = await gh('pr', 'view', String(number), '-R', REPO, '--json', FIELDS);
+    const [files, threads] = await Promise.all([
         gh('api', `repos/${REPO}/pulls/${number}/files?per_page=100`),
         gh('api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${number}`),
     ]);
+    // Read last: if the head has not moved, the files above belong to the commit we merge.
+    const { headRefOid } = await gh('pr', 'view', String(number), '-R', REPO, '--json', 'headRefOid');
+    if (headRefOid !== pr.headRefOid) refuse(['a new commit was pushed during the checks']);
     const { totalCount, nodes } = threads.data.repository.pullRequest.reviewThreads;
     // Threads beyond the first page were not read, so they count as unresolved.
     return { ...pr, files, unresolvedThreads: nodes.filter((n) => !n.isResolved).length + (totalCount - nodes.length) };
@@ -113,8 +116,8 @@ async function mergeNow(sha) {
         // The answer can get lost after GitHub merged, and then production still needs its check.
         console.error(error.message);
         await sleep(5);
-        const now = await gh('pr', 'view', String(number), '-R', REPO, '--json', 'state,mergeCommit');
-        return now.state === 'MERGED' ? now.mergeCommit.oid : null;
+        const now = await gh('pr', 'view', String(number), '-R', REPO, '--json', 'state,mergeCommit,headRefOid');
+        return now.state === 'MERGED' && now.headRefOid === sha ? now.mergeCommit.oid : null;
     }
 }
 

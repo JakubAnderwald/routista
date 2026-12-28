@@ -70,6 +70,7 @@ main() {
   fi
 
   rm -f "$STATE/report.md" "$STATE/run.json" "$STATE/input.json"
+  rm -rf "$STATE/merge.lock"  # no other run is active, so this is left over from a killed one
   local summary rc
   summary="$(limited 300 node "$HERE/collect.mjs" 2>> "$LOG")"; rc=$?
   log "Collected: $summary"

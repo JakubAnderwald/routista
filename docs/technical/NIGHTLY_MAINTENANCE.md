@@ -45,7 +45,8 @@ After a merge it tests production. If that fails twice, it runs `vercel rollback
   can't reach email, and reading the secrets folders is denied. `collect.mjs` leaves out request and user data.
 - Dependabot waits 5 days before it proposes a new version, so a hijacked release is likely found first.
   Security updates are not delayed.
-- These are guard rails, not a sandbox: the session runs as Jakub's macOS user, with their GitHub login.
+- GitHub refuses direct pushes to `main` and merges without green required checks, for admins too.
+- The rest are guard rails, not a sandbox: the session runs as Jakub's macOS user, with their GitHub login.
 
 ## Setup
 

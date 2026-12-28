@@ -37,6 +37,13 @@ vi.mock("@sentry/nextjs", () => ({
     captureMessage: vi.fn(),
 }));
 
+// Recorded responses need no pause between Radar requests; the real 200 ms one
+// added minutes to this suite.
+vi.mock("@/config/api", async importOriginal => {
+    const original = await importOriginal<typeof import("@/config/api")>();
+    return { ...original, RADAR_API: { ...original.RADAR_API, delayBetweenChunksMs: 0 } };
+});
+
 // The river crossing repair reads OSM data; serve the committed fixtures so
 // replay sees exactly the geometry capture saw.
 vi.mock("@/lib/overpassService", () => ({

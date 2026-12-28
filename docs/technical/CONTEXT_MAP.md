@@ -29,7 +29,7 @@ This file maps concepts and features to their source of truth in the codebase. U
 | **i18n Routing** | `src/i18n/routing.ts`, `middleware.ts` | `localePrefix: 'as-needed'`: English unprefixed, `/en/*` 308s to it, other locales prefixed. |
 | **Rate Limiting** | `src/lib/apiRateLimit.ts`, `src/lib/rateLimit.ts` | IP-based rate limiting (10 req/min) using Upstash Redis, applied inside the `/api/radar/*` route handlers. |
 | **Error Tracking** | `instrumentation-client.ts`, `sentry.*.config.ts`, `src/lib/sentryDataCollection.ts`, `src/app/global-error.tsx`, `tests/unit/sentryConfig.test.ts` | Sentry SDK for client/server/edge error capture. Disabled off-Vercel (`environment: development`) to keep local runs out of the Free-plan quota. The client config drops browser-extension noise (`ignoreErrors` / `denyUrls`, Sentry ROUTISTA-5). Replay skips the shape editor's Undo button in rage-click detection (`slowClickIgnoreSelectors`, ROUTISTA-B). All three pin `dataCollection` to the SDK 10 defaults (no user info or client IP, IP and proxy names denied) instead of relying on SDK defaults. All three set `attachStacktrace: false` so message issues are titled by their text, and `next.config.ts` keeps server code unminified (`turbopackMinify.server: false`) so server frames carry real function names. See ARCHITECTURE.md for what SDK 10 sends regardless. |
-| **Product Analytics** | `src/lib/analytics.ts`, `src/components/PostHogProvider.tsx` | PostHog analytics with typed events and automatic pageview tracking. |
+| **Product Analytics** | `src/lib/analytics.ts`, `src/lib/posthogClient.ts`, `src/components/PostHogProvider.tsx` | PostHog analytics with typed events and automatic pageview tracking. |
 | **Testing Hooks** | `src/app/[locale]/create/CreateClient.tsx` | Contains hidden `data-testid` controls and `window.__routistaTestHelpers`. |
 | **Unit Tests** | `tests/unit/*.test.ts` | Pure function tests for `src/lib/` modules. Run with `npm test`. |
 | **Test Coverage** | `vitest.config.ts` | Coverage config. Run `npm run test:coverage` for reports. |
@@ -70,6 +70,7 @@ This file maps concepts and features to their source of truth in the codebase. U
 *   `gpxGenerator.ts`: Utility for file export.
 *   `shareImageGenerator.ts`: Branded image generation for social sharing. Uses `leaflet-image` + Canvas API.
 *   `analytics.ts`: Type-safe PostHog analytics wrapper. See Analytics Events below.
+*   `posthogClient.ts`: Idempotent `initPostHog()`, called before every capture because PostHog drops events captured before init. Also `isLocalhost()`.
 *   `seo.ts`: Localized URLs, canonical/hreflang alternates and page metadata. Pure, no I/O.
 *   `sentryDataCollection.ts`: The Sentry `dataCollection` policy shared by the three Sentry configs. Must list every category.
 

@@ -396,6 +396,49 @@ describe('PostHogProvider', () => {
     });
   });
 
+  // Effects run child-first, so anything captured from a mount effect runs before the
+  // provider's own effect. PostHog drops events captured before init.
+  describe('events fired while mounting', () => {
+    beforeEach(() => {
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      process.env.NEXT_PUBLIC_POSTHOG_KEY = 'phc_test_key';
+    });
+
+    /** Asserts PostHog was initialized once, with its super property, before `event`. */
+    function expectInitBefore(event: string) {
+      const index = mockCapture.mock.calls.findIndex(([name]) => name === event);
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect(mockInit).toHaveBeenCalledTimes(1);
+      const capturedAt = mockCapture.mock.invocationCallOrder[index];
+      expect(mockInit.mock.invocationCallOrder[0]).toBeLessThan(capturedAt);
+      expect(mockRegister.mock.invocationCallOrder[0]).toBeLessThan(capturedAt);
+    }
+
+    it('initializes before the first pageview', async () => {
+      const { PostHogProvider } = await import('@/components/PostHogProvider');
+      const { render } = await import('@testing-library/react');
+
+      render(<PostHogProvider><div /></PostHogProvider>);
+
+      expectInitBefore('$pageview');
+    });
+
+    it("initializes before an event tracked in a child's mount effect", async () => {
+      const { PostHogProvider } = await import('@/components/PostHogProvider');
+      const { track } = await import('@/lib/analytics');
+      const { useEffect } = await import('react');
+      const { render } = await import('@testing-library/react');
+      function Wizard() {
+        useEffect(() => track('wizard_started', {}), []);
+        return null;
+      }
+
+      render(<PostHogProvider><Wizard /></PostHogProvider>);
+
+      expectInitBefore('wizard_started');
+    });
+  });
+
   describe('children rendering', () => {
     it('should render children correctly', async () => {
       process.env.NEXT_PUBLIC_POSTHOG_KEY = 'phc_test_key';

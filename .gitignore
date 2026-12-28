@@ -70,3 +70,6 @@ tests/e2e/*.png
 # Scenario matrix output: a screenshot pair per case plus results-<label>.json,
 # written by river-crossing-matrix.mjs. Regenerated per run, never reviewed.
 tests/e2e/matrix/
+
+# nightly maintenance job: logs, state and tools (see docs/technical/NIGHTLY_MAINTENANCE.md)
+/.nightly/

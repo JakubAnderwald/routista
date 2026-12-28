@@ -30,7 +30,8 @@ It merges what it can verify and asks Jakub about the rest. Code: `scripts/night
 
 - Only Dependabot PRs, and `nightly/*` branches of this repo opened by the owner's account. Never forks.
 - `security`, SonarCloud and Vercel are green, no review thread is open, and nothing is labelled to wait.
-- The job's own PRs pass a CodeRabbit CLI review with no major finding.
+- The job's own PRs pass a CodeRabbit CLI review with no major finding. When CodeRabbit's rate limit is reached,
+  the merge waits up to an hour and then runs every check again. After that the PR stays open for the next night.
 - The smoke test (`tests/e2e/preview-smoke.mjs`, from `main`) passes on the preview and on production.
 - Changes to the job itself, agent rules or CI need Jakub. Dependabot may update workflow files.
 - At most 6 merges a night.

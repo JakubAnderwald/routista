@@ -7,6 +7,8 @@ export const REPO = 'JakubAnderwald/routista';
 export const MARKER = '<!-- routista-nightly -->';
 export const REQUIRED_CHECKS = ['security', 'SonarCloud Code Analysis', 'Vercel'];
 export const MAX_MERGES_PER_NIGHT = 6;
+/** Longest total wait for CodeRabbit's limit within one merge. */
+export const MAX_REVIEW_WAIT_MIN = 60;
 
 /** The job must not loosen its own rules, so changes here always wait for a person. */
 const PROTECTED = ['scripts/nightly/', '.agent/', '.claude/', '.github/', 'claude.md'];
@@ -67,6 +69,29 @@ export function mergeBlockers(pr) {
         if (result !== 'SUCCESS') blockers.push(`check "${name}" is ${result}`);
     }
     return blockers;
+}
+
+/**
+ * Minutes until CodeRabbit accepts another review, or null when the output of
+ * `coderabbit review --agent` (one JSON object per line) reports no rate limit.
+ */
+export function rateLimitWaitMin(output) {
+    for (const line of output.split('\n')) {
+        let event;
+        try {
+            event = JSON.parse(line);
+        } catch {
+            continue; // Plain text between the JSON lines.
+        }
+        if (event?.type !== 'error' || event.errorType !== 'rate_limit') continue;
+        const wait = String(event.metadata?.waitTime ?? '');
+        const hours = Number(/(\d+)\s*h/.exec(wait)?.[1] ?? 0);
+        const minutes = Number(/(\d+)\s*m/.exec(wait)?.[1] ?? 0);
+        const seconds = Number(/(\d+)\s*s/.exec(wait)?.[1] ?? 0);
+        // Without a readable time, half an hour. One minute extra, because the time is rounded.
+        return (hours * 60 + minutes + Math.ceil(seconds / 60) || 30) + 1;
+    }
+    return null;
 }
 
 /**

@@ -57,13 +57,14 @@ Skip what the input doesn't contain. If time runs short, finish what you started
 
 ## Merging
 
-`node scripts/nightly/merge.mjs <pr>` is the only way to merge. Give it 40 minutes (run it in the
-background and wait for it). It checks CI, review threads, CodeRabbit and the preview, merges, tests production
+`node scripts/nightly/merge.mjs <pr>` is the only way to merge. Give it 2 hours (run it in the
+background and wait for it; it can spend up to an hour waiting for CodeRabbit's rate limit). It checks CI, review threads, CodeRabbit and the preview, merges, tests production
 and rolls back on failure. Wait for CI to finish before you call it.
 
 - Exit 0: merged. Update your clone with `git pull --ff-only` before you start the next PR.
 - Exit 2: refused, with reasons. Fix a real problem and try again, at most twice per PR. Otherwise
   leave the PR open and report it. Never work around a refusal.
+  "CodeRabbit rate limit" means it already waited as long as it can: leave the PR open for the next night.
 - Exit 3: production broke. Merge nothing else tonight. Open an issue and report it first.
 
 ## Asking Jakub

@@ -8,7 +8,9 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ROOT, STATE_DIR, gh, readJson, run, secrets, sleep, writeJson } from './lib.mjs';
-import { MAX_MERGES_PER_NIGHT, REPO, isDependabot, mergeBlockers } from './rules.mjs';
+import {
+    MAX_MERGES_PER_NIGHT, MAX_REVIEW_WAIT_MIN, REPO, isDependabot, mergeBlockers, rateLimitWaitMin,
+} from './rules.mjs';
 
 const PRODUCTION = 'https://www.routista.eu';
 const FIELDS = 'number,title,author,headRefName,headRefOid,isCrossRepository,state,isDraft,baseRefName,'
@@ -79,7 +81,12 @@ async function review(sha) {
         const result = await run('coderabbit',
             ['review', '--agent', '--committed', '--base', 'origin/main', '--gate', 'major'],
             { cwd: dir, timeoutSec: 1200 });
-        return { ok: result.code === 0, detail: (result.stdout + result.stderr).trim().slice(-3000) };
+        const ok = result.code === 0;
+        return {
+            ok,
+            waitMin: ok ? null : rateLimitWaitMin(result.stdout),
+            detail: (result.stdout + result.stderr).trim().slice(-3000),
+        };
     } finally {
         await run('git', ['worktree', 'remove', '--force', dir]);
         await rm(dir, { recursive: true, force: true });
@@ -121,33 +128,62 @@ async function mergeNow(sha) {
     }
 }
 
-// The session's time limit would kill a merge before its production check or rollback.
-if (Date.now() / 1000 > Number(process.env.NIGHTLY_MERGE_CUTOFF ?? Infinity)) refuse(['too late to start a merge tonight']);
+/** The session's time limit would kill a merge before its production check or rollback. */
+function tooLate(inMin = 0) {
+    return Date.now() / 1000 + inMin * 60 > Number(process.env.NIGHTLY_MERGE_CUTOFF ?? Infinity);
+}
+
+/** Refuses unless every check passes. Returns how long to wait when only CodeRabbit's limit is in the way. */
+async function check() {
+    if (tooLate()) refuse(['too late to start a merge tonight']);
+    const pr = await readPr();
+    const blockers = mergeBlockers(pr);
+    if (blockers.length > 0) refuse(blockers);
+
+    const sha = pr.headRefOid;
+    const preview = await deploymentUrl(sha, 'Preview');
+    if (!preview) refuse(['no finished preview deployment for the head commit']);
+
+    // The baseline tells a broken PR apart from a production that was already broken.
+    const [previewResult, baseline, reviewResult] = await Promise.all([
+        smoke(preview, `pr-${number}`),
+        productionOk('baseline'),
+        isDependabot(pr) ? { ok: true, waitMin: null } : review(sha),
+    ]);
+    const { waitMin } = reviewResult;
+    const failures = [];
+    if (!previewResult.ok) failures.push(`preview smoke test failed: ${previewResult.detail}`);
+    if (!baseline.ok) failures.push(`production already fails its smoke test: ${baseline.detail}`);
+    if (!reviewResult.ok && waitMin === null) {
+        failures.push(`CodeRabbit found major problems or could not run:\n${reviewResult.detail}`);
+    }
+    if (failures.length > 0) refuse(failures);
+    return { pr, sha, waitMin };
+}
+
+/** Waits out CodeRabbit's rate limit, then checks everything again: a lot can change in that time. */
+async function checkWhenReviewed() {
+    for (let waited = 0; ;) {
+        const { pr, sha, waitMin } = await check();
+        if (waitMin === null) return { pr, sha };
+        waited += waitMin;
+        if (waited > MAX_REVIEW_WAIT_MIN || tooLate(waitMin)) {
+            refuse([`CodeRabbit rate limit, next review possible in ${waitMin} minutes. Nothing is wrong with the PR`]);
+        }
+        console.log(`CodeRabbit rate limit, checking again in ${waitMin} minutes`);
+        await sleep(waitMin * 60);
+    }
+}
+
+if (tooLate()) refuse(['too late to start a merge tonight']);
 lock();
 const night = readJson('run.json', { merges: [], stopped: null });
 if (night.stopped) refuse([`merging is stopped for tonight: ${night.stopped}`]);
 if (night.merges.length >= MAX_MERGES_PER_NIGHT) refuse([`already merged ${MAX_MERGES_PER_NIGHT} PRs tonight`]);
 
-const pr = await readPr();
-const blockers = mergeBlockers(pr);
-if (blockers.length > 0) refuse(blockers);
 if (!secrets().VERCEL_AUTOMATION_BYPASS_SECRET) refuse(['VERCEL_AUTOMATION_BYPASS_SECRET is not set, so the preview cannot be tested']);
 
-const sha = pr.headRefOid;
-const preview = await deploymentUrl(sha, 'Preview');
-if (!preview) refuse(['no finished preview deployment for the head commit']);
-
-// The baseline tells a broken PR apart from a production that was already broken.
-const [previewResult, baseline, reviewResult] = await Promise.all([
-    smoke(preview, `pr-${number}`),
-    productionOk('baseline'),
-    isDependabot(pr) ? { ok: true } : review(sha),
-]);
-const failures = [];
-if (!previewResult.ok) failures.push(`preview smoke test failed: ${previewResult.detail}`);
-if (!baseline.ok) failures.push(`production already fails its smoke test: ${baseline.detail}`);
-if (!reviewResult.ok) failures.push(`CodeRabbit found major problems or could not run:\n${reviewResult.detail}`);
-if (failures.length > 0) refuse(failures);
+const { pr, sha } = await checkWhenReviewed();
 
 const [{ sha: mainBefore }] = await gh('api', `repos/${REPO}/commits?sha=main&per_page=1`);
 const previous = await deploymentUrl(mainBefore, 'Production');

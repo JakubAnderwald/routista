@@ -4,10 +4,7 @@ import {
     ROUTE_STREAM_CONTENT_TYPE,
     RouteProgressCallback,
 } from "./routeProgress";
-
-
-
-
+import { RouteRequestError, type RouteErrorCode } from "./routeErrors";
 
 export interface RouteGenerationOptions {
     /** Array of [lat, lng] coordinates representing the shape to route. */
@@ -27,6 +24,7 @@ export interface RouteGenerationOptions {
  * @param options - Route generation options
  * @param onProgress - Optional; called for each progress stage the server reports.
  * @returns GeoJSON FeatureCollection containing the route
+ * @throws RouteRequestError with the reason as a code, when the endpoint reports a failure.
  */
 export async function generateRoute(
     options: RouteGenerationOptions,
@@ -50,8 +48,12 @@ export async function generateRoute(
     });
 
     if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || `Failed to generate route: ${response.statusText}`);
+        // A platform error page (e.g. a 504) is not JSON.
+        const errorData = await response.json().catch(() => ({}));
+        throw new RouteRequestError(
+            errorData.error || `Failed to generate route: ${response.statusText}`,
+            response.status === 429 ? "rate-limited" : errorData.code ?? "failed"
+        );
     }
 
     const contentType = response.headers?.get("content-type") ?? "";
@@ -60,14 +62,14 @@ export async function generateRoute(
     }
 
     let result: FeatureCollection | undefined;
-    let failure: string | undefined;
+    let failure: { error: string; code?: RouteErrorCode } | undefined;
     await readRouteStream(response.body, message => {
         if (message.type === "progress") onProgress?.(message.stage);
         else if (message.type === "result") result = message.data;
-        else failure = message.error;
+        else failure = message;
     });
 
-    if (failure !== undefined) throw new Error(failure || "Failed to generate route");
+    if (failure) throw new RouteRequestError(failure.error || "Failed to generate route", failure.code ?? "failed");
     if (!result) throw new Error("Failed to generate route: incomplete response");
     return result;
 }

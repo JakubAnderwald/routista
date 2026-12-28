@@ -168,11 +168,3 @@ devDependency, caching the browser download, and putting
 
 Until then, run them manually before merging anything that touches rendering, the route
 pipeline, or dependencies.
-
-## Relationship to `christmas-shapes.test.ts`
-
-`tests/e2e/christmas-shapes.test.ts` is an older template whose assertions are all
-commented out — it documents an intended flow but asserts nothing, and vitest collects it
-as an empty pass. The `.mjs` scripts here are the working implementation of that idea. The
-template is left in place as a description of the Christmas-shape journeys, which the
-scripts do not yet cover.

@@ -120,14 +120,17 @@
             "titleCombined": "Wybierz obszar i tryb",
             "back": "Wstecz",
             "next": "Dalej: Wybierz tryb",
-            "generate": "Generuj trasę",
-            "error": "Błąd podczas generowania trasy. Spróbuj ponownie."
+            "generate": "Generuj trasę"
         },
         "mode": {
             "title": "Wybierz tryb transportu",
             "back": "Wstecz",
-            "generate": "Generuj trasę",
-            "error": "Błąd podczas generowania trasy. Spróbuj ponownie."
+            "generate": "Generuj trasę"
+        },
+        "errors": {
+            "noRoute": "Nie znaleziono tu trasy dla tego kształtu. Spróbuj prostszego kształtu, innego trybu transportu lub mniejszego obszaru.",
+            "rateLimited": "Zbyt wiele tras w krótkim czasie. Odczekaj minutę i spróbuj ponownie.",
+            "failed": "Błąd podczas generowania trasy. Spróbuj ponownie."
         },
         "processing": {
             "title": "Przetwarzanie...",
@@ -175,6 +178,7 @@
         "instruction": "Najlepiej działa z ciemnymi kształtami na jasnym tle (np. czarne sylwetki, rysunki liniowe, logo).",
         "button": "Wybierz obraz",
         "selected": "Obraz wybrany",
+        "previewAlt": "Podgląd wybranego obrazu",
         "warning": "Wykryto wiele małych kształtów. Może to wskazywać na cienie lub szum zamiast zamierzonego kształtu. Użyj przycisku 'Edytuj kształt' lub spróbuj z wyraźniejszym obrazem."
     },
     "ShapeEditor": {
@@ -185,7 +189,8 @@
         "instructionContinue": "Kliknij, aby dodać punkt",
         "cancel": "Anuluj",
         "save": "Zapisz kształt",
-        "minPointsError": "Potrzebujesz co najmniej 3 punktów, aby utworzyć kształt."
+        "minPointsError": "Potrzebujesz co najmniej 3 punktów, aby utworzyć kształt.",
+        "referenceAlt": "Twój obraz jako wzór do rysowania"
     },
     "Header": {
         "home": "Strona główna",

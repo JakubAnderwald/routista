@@ -120,14 +120,17 @@
             "titleCombined": "Select Area & Mode",
             "back": "Back",
             "next": "Next: Choose Mode",
-            "generate": "Generate Route",
-            "error": "Error generating route. Please try again."
+            "generate": "Generate Route"
         },
         "mode": {
             "title": "Choose Transportation Mode",
             "back": "Back",
-            "generate": "Generate Route",
-            "error": "Error generating route. Please try again."
+            "generate": "Generate Route"
+        },
+        "errors": {
+            "noRoute": "No route found for this shape here. Try a simpler shape, a different transportation mode or a smaller area.",
+            "rateLimited": "Too many routes in a short time. Please wait a minute and try again.",
+            "failed": "Error generating route. Please try again."
         },
         "processing": {
             "title": "Crunching the numbers...",
@@ -175,6 +178,7 @@
         "instruction": "Works best with dark shapes on light backgrounds (e.g., black silhouettes, line art, logos).",
         "button": "Select Image",
         "selected": "Image Selected",
+        "previewAlt": "Preview of the selected image",
         "warning": "Multiple small shapes detected. This may indicate shadows or noise rather than your intended shape. Consider using the Edit Shape button to adjust, or try a clearer image."
     },
     "ShapeEditor": {
@@ -185,7 +189,8 @@
         "instructionContinue": "Click to add point",
         "cancel": "Cancel",
         "save": "Save Shape",
-        "minPointsError": "You need at least 3 points to form a shape."
+        "minPointsError": "You need at least 3 points to form a shape.",
+        "referenceAlt": "Your image, as a guide for drawing"
     },
     "Header": {
         "home": "Home",

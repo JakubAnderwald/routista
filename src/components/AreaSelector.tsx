@@ -312,14 +312,16 @@ export function AreaSelector({ onAreaSelect, initialCenter = [51.505, -0.09], in
                                             key={m.id}
                                             onClick={() => handleModeChange(m.id)}
                                             className={cn(
-                                                "flex items-center justify-center gap-2 py-2 px-3 rounded-lg border-2 transition-all",
+                                                // Side by side on phones, where height is scarce; stacked from md up, where width is
+                                                "flex items-center justify-center gap-1 py-2 px-1 md:flex-col rounded-lg border-2 transition-all",
                                                 isSelected
                                                     ? "border-blue-600 bg-blue-50 dark:bg-blue-950/30"
                                                     : "border-gray-200 dark:border-gray-700 hover:border-blue-300 dark:hover:border-blue-700"
                                             )}
                                         >
                                             <Icon className={cn(
-                                                "w-4 h-4",
+                                                // No room beside the label below 360px
+                                                "w-4 h-4 shrink-0 hidden min-[360px]:block",
                                                 isSelected ? "text-blue-600 dark:text-blue-400" : "text-gray-600 dark:text-gray-300"
                                             )} />
                                             <span className={cn(

@@ -11,6 +11,7 @@
 
 import posthog from 'posthog-js';
 import type { TransportMode } from '@/config';
+import { initPostHog, isLocalhost } from './posthogClient';
 
 // ============================================================================
 // Event Types
@@ -76,30 +77,13 @@ export interface AnalyticsEvents {
 }
 
 // ============================================================================
-// Utility Functions
-// ============================================================================
-
-/**
- * Check if we're running on localhost.
- * We skip analytics on localhost to avoid polluting production data.
- * Handles IPv4 (127.0.0.1), IPv6 (::1), and hostname (localhost).
- * Also returns true for SSR environments.
- */
-function isLocalhost(): boolean {
-  if (typeof window === 'undefined') return true;
-  const hostname = window.location.hostname;
-  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
-}
-
-// ============================================================================
 // Analytics API
 // ============================================================================
 
 /**
  * Track an analytics event with type-safe properties.
  * 
- * PostHog automatically queues events if not yet initialized,
- * so we don't need to check readiness before capturing.
+ * Initializes PostHog first if needed, because PostHog drops events captured before init.
  * 
  * @param event - Event name (must be a key of AnalyticsEvents)
  * @param properties - Event properties (typed per event)
@@ -121,9 +105,8 @@ export function track<E extends keyof AnalyticsEvents>(
     return;
   }
 
-  // PostHog queues events internally if not yet initialized
-  // No need to check readiness - just capture
   console.log(`[Analytics] ${event}`, properties);
+  initPostHog();
   posthog.capture(event, properties);
 }
 

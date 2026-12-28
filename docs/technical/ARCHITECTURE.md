@@ -220,7 +220,7 @@ Anonymous product analytics to understand user behavior and improve the app.
 
 **Event Flow:**
 ```
-User Action → track() → isLocalhost? → PostHog API
+User Action → track() → isLocalhost? → initPostHog() (first call only) → PostHog API
                          ↓ (if localhost)
                          Console log only
 ```
@@ -237,7 +237,10 @@ User Action → track() → isLocalhost? → PostHog API
 | `social_share` | Track sharing engagement |
 | `support_click` | Track donation interest |
 
-**Files:** `src/lib/analytics.ts`, `src/components/PostHogProvider.tsx`
+PostHog drops events captured before init, and React runs child mount effects before the
+provider's. So every capture calls the idempotent `initPostHog()` first.
+
+**Files:** `src/lib/analytics.ts`, `src/lib/posthogClient.ts`, `src/components/PostHogProvider.tsx`
 
 **Dashboard:** PostHog Cloud (EU instance)
 

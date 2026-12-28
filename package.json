@@ -40,7 +40,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-leaflet": "^5.0.0",
-    "sharp": "^0.35.3",
+    "sharp": "^0.35.6",
     "tailwind-merge": "^3.7.3",
     "xmlbuilder2": "^4.0.0"
   },
@@ -67,7 +67,7 @@
   },
   "overrides": {
     "postcss": "^8.5.23",
-    "sharp": "^0.35.3",
+    "sharp": "$sharp",
     "@next/eslint-plugin-next": {
       "fast-glob": "$fast-glob"
     }

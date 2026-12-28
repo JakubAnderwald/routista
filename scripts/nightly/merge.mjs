@@ -148,9 +148,10 @@ async function check() {
     const [previewResult, baseline, reviewResult] = await Promise.all([
         smoke(preview, `pr-${number}`),
         productionOk('baseline'),
-        isDependabot(pr) ? { ok: true, waitMin: null } : review(sha),
+        isDependabot(pr) ? { ok: true } : review(sha),
     ]);
-    const { waitMin } = reviewResult;
+    // Only a rate limit sets waitMin. Any other failed review is refused below.
+    const waitMin = reviewResult.waitMin ?? null;
     const failures = [];
     if (!previewResult.ok) failures.push(`preview smoke test failed: ${previewResult.detail}`);
     if (!baseline.ok) failures.push(`production already fails its smoke test: ${baseline.detail}`);

@@ -14,7 +14,7 @@ export PATH="$CLONE/.nightly/tools/node/bin:/opt/homebrew/bin:$PATH"
 # The official build, which brings its own libraries. Homebrew's Node shares some with other
 # packages and stops working whenever one of those is upgraded.
 install_node() {
-  local tools="$1" base="https://nodejs.org/dist/latest-v24.x" tmp file
+  local tools="$1" base="https://nodejs.org/dist/latest-v26.x" tmp file
   tmp="$(mktemp -d)"
   curl -fsS "$base/SHASUMS256.txt" -o "$tmp/SHASUMS256.txt"
   file="$(awk '/-darwin-arm64\.tar\.gz$/ {print $2}' "$tmp/SHASUMS256.txt")"
@@ -49,7 +49,7 @@ mkdir -p "$CLONE/.vercel"
 
 mkdir -p "$CLONE/.nightly/tools"
 install_node "$CLONE/.nightly/tools"
-[[ "$(node -v)" == v24.* ]] || { echo "Node 24 did not install"; exit 1; }
+[[ "$(node -v)" == v26.* ]] || { echo "Node 26 did not install"; exit 1; }
 (cd "$CLONE/.nightly/tools" && { [[ -f package.json ]] || npm init -y > /dev/null; } && npm i --silent playwright && npx playwright install chromium)
 
 gh label create needs-guidance -R "$REPO" --color d93f0b --description "The nightly job needs a decision" --force

@@ -16,27 +16,27 @@ For full agent rules, see `.agent/rules/project_rules.md`.
 
 ## Prerequisites
 
-- **Node.js** v24 — pinned in `.nvmrc` and `engines.node`, matching CI and Vercel ([Download](https://nodejs.org/))
+- **Node.js** v26 — pinned in `.nvmrc` and `engines.node`, matching CI and Vercel ([Download](https://nodejs.org/))
 - **npm** (comes with Node.js)
 - **Git** ([Download](https://git-scm.com/))
 - **Vercel CLI** (recommended): `brew install vercel-cli`
 
 Verify installation:
 ```bash
-node --version    # Must be v24.x — see below
+node --version    # Must be v26.x — see below
 npm --version     # Should show 10.x or higher
 git --version
 vercel --version  # Optional, for pulling env vars
 ```
 
-> **Node must be v24.** CI and Vercel both build on 24, and the fixture-replay suite in
-> `tests/integration/` is sensitive to the runtime: on other majors the computed waypoints
-> drift out of the recorded fixture keys and the tests fail locally while passing in CI.
+> **Node must be v26.** CI and Vercel both build on 26. The fixture-replay suite in
+> `tests/integration/` can be sensitive to the runtime: if a different major computes slightly
+> different waypoints, they miss the recorded fixture keys and the tests fail only locally.
 > With a version manager, `nvm use` / `fnm use` picks up `.nvmrc`. With Homebrew:
 >
 > ```bash
-> brew install node@24
-> brew unlink node && brew link --overwrite --force node@24
+> brew install node@26
+> brew unlink node && brew link --overwrite --force node@26
 > ```
 
 ## Quick Start (5 minutes)

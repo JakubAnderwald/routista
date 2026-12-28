@@ -62,7 +62,7 @@ Built with modern web technologies:
 
 ### Prerequisites
 
--   Node.js 24 (see `.nvmrc`)
+-   Node.js 26 (see `.nvmrc`)
 -   npm
 
 ### Installation

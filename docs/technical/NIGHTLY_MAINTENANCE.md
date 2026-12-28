@@ -59,5 +59,5 @@ After a merge it tests production. If that fails twice, it runs `vercel rollback
    | `VERCEL_AUTOMATION_BYPASS_SECRET` | Opens previews for the smoke test. Without it nothing is merged |
    | `SENTRY_WRITE_TOKEN` | Optional, `event:write`: marks fixed issues resolved |
 
-2. `scripts/nightly/install.sh`. Run it again to update its Node 24, Playwright or schedule.
+2. `scripts/nightly/install.sh`. Run it again to update its Node 26, Playwright or schedule.
 3. Try it with `scripts/nightly/nightly.sh --dry-run`, which changes nothing on GitHub or in production.

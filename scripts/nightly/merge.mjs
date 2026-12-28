@@ -134,13 +134,14 @@ function tooLate(inMin = 0) {
 }
 
 /** Refuses unless every check passes. Returns how long to wait when only CodeRabbit's limit is in the way. */
-async function check() {
+async function check(expectedSha) {
     if (tooLate()) refuse(['too late to start a merge tonight']);
     const pr = await readPr();
     const blockers = mergeBlockers(pr);
     if (blockers.length > 0) refuse(blockers);
 
     const sha = pr.headRefOid;
+    if (expectedSha && sha !== expectedSha) refuse(['a new commit was pushed while waiting for CodeRabbit']);
     const preview = await deploymentUrl(sha, 'Preview');
     if (!preview) refuse(['no finished preview deployment for the head commit']);
 
@@ -164,9 +165,12 @@ async function check() {
 
 /** Waits out CodeRabbit's rate limit, then checks everything again: a lot can change in that time. */
 async function checkWhenReviewed() {
-    for (let waited = 0; ;) {
-        const { pr, sha, waitMin } = await check();
+    let waited = 0;
+    let expectedSha;
+    for (;;) {
+        const { pr, sha, waitMin } = await check(expectedSha);
         if (waitMin === null) return { pr, sha };
+        expectedSha = sha;
         waited += waitMin;
         if (waited > MAX_REVIEW_WAIT_MIN || tooLate(waitMin)) {
             refuse([`CodeRabbit rate limit, next review possible in ${waitMin} minutes. Nothing is wrong with the PR`]);

@@ -9,19 +9,18 @@
  * demand: npm i -D playwright && npx playwright install chromium
  *
  * Preview deployments are behind Vercel's SSO wall, so this reads
- * VERCEL_AUTOMATION_BYPASS_SECRET from .env.local (or the environment) and sends it
- * as x-vercel-protection-bypass. Production needs no secret.
+ * VERCEL_AUTOMATION_BYPASS_SECRET from .env.local (or the environment); see bypass.mjs.
+ * Production needs no secret.
  *
  * Exits 0 when every check passes, 1 otherwise — usable as a merge gate.
  */
 
 import { chromium } from 'playwright';
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { allowPreview } from './bypass.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = join(HERE, '..', '..');
 
 const baseUrl = process.argv[2];
 const label = process.argv[3] || 'run';
@@ -29,25 +28,6 @@ if (!baseUrl) {
     console.error('usage: node tests/e2e/preview-smoke.mjs <baseUrl> [label]');
     process.exit(1);
 }
-
-/** Env wins over .env.local so CI can inject the secret without a file. */
-function bypassSecret() {
-    if (process.env.VERCEL_AUTOMATION_BYPASS_SECRET) return process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-    try {
-        const line = readFileSync(join(REPO_ROOT, '.env.local'), 'utf8')
-            .split('\n')
-            .find((l) => l.startsWith('VERCEL_AUTOMATION_BYPASS_SECRET='));
-        if (line) return line.slice('VERCEL_AUTOMATION_BYPASS_SECRET='.length).trim();
-    } catch {
-        /* production needs no bypass */
-    }
-    return '';
-}
-
-const secret = bypassSecret();
-const headers = secret
-    ? { 'x-vercel-protection-bypass': secret, 'x-vercel-set-bypass-cookie': 'true' }
-    : {};
 
 const failures = [];
 let passCount = 0;
@@ -92,7 +72,8 @@ const probe = (page, id) =>
     page.locator(`[data-testid="${id}"]`).evaluate((el) => el.textContent?.trim());
 
 const browser = await chromium.launch();
-const context = await browser.newContext({ extraHTTPHeaders: headers, viewport: { width: 1280, height: 900 } });
+const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+await allowPreview(context, baseUrl);
 
 /**
  * Sentry's browser SDK posts through the `tunnelRoute` in next.config.ts. If the

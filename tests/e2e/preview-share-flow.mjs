@@ -19,12 +19,11 @@
  */
 
 import { chromium } from 'playwright';
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { allowPreview } from './bypass.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = join(HERE, '..', '..');
 
 const baseUrl = process.argv[2];
 if (!baseUrl) {
@@ -32,27 +31,11 @@ if (!baseUrl) {
     process.exit(1);
 }
 
-function bypassSecret() {
-    if (process.env.VERCEL_AUTOMATION_BYPASS_SECRET) return process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-    try {
-        const line = readFileSync(join(REPO_ROOT, '.env.local'), 'utf8')
-            .split('\n')
-            .find((l) => l.startsWith('VERCEL_AUTOMATION_BYPASS_SECRET='));
-        if (line) return line.slice('VERCEL_AUTOMATION_BYPASS_SECRET='.length).trim();
-    } catch {
-        /* production needs no bypass */
-    }
-    return '';
-}
-
-const secret = bypassSecret();
 const browser = await chromium.launch();
 const context = await browser.newContext({
-    extraHTTPHeaders: secret
-        ? { 'x-vercel-protection-bypass': secret, 'x-vercel-set-bypass-cookie': 'true' }
-        : {},
     viewport: { width: 1280, height: 900 },
 });
+await allowPreview(context, baseUrl);
 const page = await context.newPage();
 let bad = 0;
 

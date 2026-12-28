@@ -110,14 +110,17 @@ export function ShapeEditor({ imageSrc, initialPoints = [], onSave, onCancel }: 
 
     return (
         <div className="flex flex-col h-full w-full">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <h3 className="text-lg font-semibold dark:text-white">{t('title')}</h3>
                 <div className="flex gap-2">
-                    <Button variant="outline" size="sm" onClick={handleUndo} disabled={points.length === 0} title={t('undo')}>
-                        <Undo className="w-4 h-4" />
+                    {/* The test id is also listed in slowClickIgnoreSelectors (instrumentation-client.ts). */}
+                    <Button variant="outline" size="sm" onClick={handleUndo} disabled={points.length === 0} data-testid="shape-undo-button">
+                        <Undo className="w-4 h-4 mr-1.5" />
+                        {t('undo')}
                     </Button>
-                    <Button variant="outline" size="sm" onClick={handleClear} disabled={points.length === 0} title={t('clear')}>
-                        <Trash2 className="w-4 h-4 text-red-500" />
+                    <Button variant="outline" size="sm" onClick={handleClear} disabled={points.length === 0} data-testid="shape-clear-button">
+                        <Trash2 className="w-4 h-4 mr-1.5 text-red-500" />
+                        {t('clear')}
                     </Button>
                 </div>
             </div>

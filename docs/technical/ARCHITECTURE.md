@@ -169,6 +169,11 @@ promise rejections. `denyUrls` drops errors whose top frame is an extension scri
 its error replay, which saves Free-plan quota. `tests/unit/sentryConfig.test.ts` guards both
 lists.
 
+Replay reports a rage click when repeated clicks on a button cause no DOM change. It cannot see
+inside `<svg>` elements, because `blockAllMedia` blocks them, so a button that only changes an
+SVG looks dead. The shape editor's Undo button is one, and is listed in
+`slowClickIgnoreSelectors` (ROUTISTA-B).
+
 What the SDK collects on its own is pinned in `src/lib/sentryDataCollection.ts` and passed as
 `dataCollection` by all three configs. The values are the ones `@sentry/nextjs` 10 resolves by
 default: no user info or client IP, no bodies, and IP and proxy names denied in headers,

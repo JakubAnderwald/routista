@@ -1,5 +1,5 @@
-import { Redis } from "@upstash/redis";
 import { RATE_LIMIT, CACHE } from "@/config";
+import { getRedisClient } from "./redisClient";
 
 /**
  * Rate limit configuration
@@ -41,21 +41,22 @@ export const AUTOCOMPLETE_RATE_LIMIT: RateLimitConfig = {
 };
 
 /**
- * Create Redis client from environment variables.
- * Checks both Vercel KV and Upstash naming conventions.
- * Returns null if not configured.
+ * Counts a request and decides on it in one atomic step. As separate reads and writes,
+ * parallel requests all saw the same count and all passed.
+ *
+ * KEYS[1]: sorted set of request times. ARGV: window start (ms), now (ms), limit,
+ * unique member, key TTL (s). Returns [allowed, requests in window, oldest request (ms)].
  */
-function getRedisClient(): Redis | null {
-    // Check Vercel KV naming convention first, then Upstash native naming
-    const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-    const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-    
-    if (!url || !token) {
-        return null;
-    }
-    
-    return new Redis({ url, token });
-}
+const SLIDING_WINDOW_SCRIPT = `
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
+local count = redis.call('ZCARD', KEYS[1])
+if count >= tonumber(ARGV[3]) then
+  return {0, count, redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')[2]}
+end
+redis.call('ZADD', KEYS[1], ARGV[2], ARGV[4])
+redis.call('EXPIRE', KEYS[1], ARGV[5])
+return {1, count + 1, ARGV[2]}
+`;
 
 /**
  * Check and update rate limit for a given identifier (e.g., IP address).
@@ -87,34 +88,31 @@ export async function checkRateLimit(
     }
 
     try {
-        // Get current request timestamps from Redis
-        const timestamps: number[] = (await redis.get<number[]>(key)) || [];
+        const [allowed, count, oldest] = await redis.eval<(string | number)[], [number, number, number | string]>(
+            SLIDING_WINDOW_SCRIPT,
+            [key],
+            [
+                windowStart,
+                now,
+                config.limit,
+                `${now}:${crypto.randomUUID()}`,
+                config.windowSeconds + RATE_LIMIT.ttlBufferSeconds,
+            ]
+        );
 
-        // Filter out timestamps outside the current window
-        const validTimestamps = timestamps.filter((ts) => ts > windowStart);
-
-        // Check if limit exceeded
-        if (validTimestamps.length >= config.limit) {
-            const oldestInWindow = Math.min(...validTimestamps);
-            const resetTime = oldestInWindow + windowMs;
-
-            console.log(`[RateLimit] BLOCKED ${identifier}: ${validTimestamps.length}/${config.limit} requests in window`);
+        // The identifier holds the client's IP, so it stays out of the logs.
+        if (!allowed) {
+            console.log(`[RateLimit] BLOCKED: ${count}/${config.limit} requests in window`);
 
             return {
                 success: false,
                 remaining: 0,
-                reset: Math.ceil(resetTime / 1000),
+                reset: Math.ceil((Number(oldest) + windowMs) / 1000),
             };
         }
 
-        // Add current request timestamp
-        validTimestamps.push(now);
-
-        // Store updated timestamps with TTL slightly longer than window
-        await redis.set(key, validTimestamps, { ex: config.windowSeconds + RATE_LIMIT.ttlBufferSeconds });
-
-        const remaining = config.limit - validTimestamps.length;
-        console.log(`[RateLimit] ALLOWED ${identifier}: ${validTimestamps.length}/${config.limit} requests (${remaining} remaining)`);
+        const remaining = config.limit - count;
+        console.log(`[RateLimit] ALLOWED: ${count}/${config.limit} requests (${remaining} remaining)`);
 
         return {
             success: true,

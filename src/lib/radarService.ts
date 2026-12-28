@@ -12,6 +12,7 @@ import { BridgeIndex, buildBridgeIndex, dropFerryWaypoints, planCrossings, repai
 import { getWaterAndBridges } from "./overpassService";
 import type { RouteProgressCallback } from "./routeProgress";
 import { getRedisClient } from "./redisClient";
+import { NoRouteError } from "./routeErrors";
 import { FeatureCollection, Feature } from "geojson";
 import * as Sentry from "@sentry/nextjs";
 import {
@@ -155,6 +156,8 @@ interface RoutedWaypoints {
  * @param radarMode - Radar's mode name (`foot`, `bike`, `car`).
  * @param apiKey - Radar API key.
  * @returns The stitched route and its per-leg detail.
+ * @throws NoRouteError when Radar has no route for a chunk. Skipping the chunk instead
+ *   would join its neighbours with a straight line and pass that off as a route.
  */
 async function routeWaypoints(
     waypoints: [number, number][],
@@ -188,45 +191,44 @@ async function routeWaypoints(
                 method: "GET",
                 headers: {
                     "Authorization": apiKey
-                }
+                },
+                signal: AbortSignal.timeout(RADAR_API.directionsTimeoutMs),
             });
 
             if (!response.ok) {
                 const errorText = await response.text();
                 console.error(`[RadarService] Radar API Error: ${response.status} ${response.statusText} - ${errorText}`);
+                if (/route not found/i.test(errorText)) throw new NoRouteError();
                 throw new Error(`Radar API Error: ${response.status} ${response.statusText} - ${errorText}`);
             }
 
             const data = await response.json();
 
-            if (data.routes && data.routes.length > 0) {
-                const route = data.routes[0];
+            // Radar returns a GeoJSON LineString in geometry.coordinates
+            const route = data.routes?.[0];
+            if (!route?.geometry?.coordinates?.length) throw new NoRouteError();
 
-                // Extract geometry - Radar returns GeoJSON LineString in geometry.coordinates
-                if (route.geometry && route.geometry.coordinates) {
-                    features.push({
-                        type: "Feature",
-                        properties: {
-                            summary: {
-                                distance: route.distance?.value || 0,
-                                duration: route.duration?.value || 0
-                            }
-                        },
-                        geometry: route.geometry
-                    });
+            features.push({
+                type: "Feature",
+                properties: {
+                    summary: {
+                        distance: route.distance?.value || 0,
+                        duration: route.duration?.value || 0
+                    }
+                },
+                geometry: route.geometry
+            });
 
-                    distance += route.distance?.value || 0;
-                    duration += route.duration?.value || 0;
-                }
+            distance += route.distance?.value || 0;
+            duration += route.duration?.value || 0;
 
-                collectLegSummaries(
-                    route.legs,
-                    chunks[chunkIdx].start,
-                    waypoints,
-                    legSummaries,
-                    legPaths
-                );
-            }
+            collectLegSummaries(
+                route.legs,
+                chunks[chunkIdx].start,
+                waypoints,
+                legSummaries,
+                legPaths
+            );
 
             // Add a small delay to avoid rate limits
             await new Promise(resolve => setTimeout(resolve, RADAR_API.delayBetweenChunksMs));
@@ -504,7 +506,7 @@ function ferryMetersOf(routed: RoutedWaypoints, thresholdMeters: number): number
 }
 
 /**
- * One fallback re-route, or null when it failed or came back empty.
+ * One re-route of a repair, or null when it failed or came back empty.
  *
  * A failed request must not cost the user the route they already have, and an
  * empty answer has no ferry edges only because it has no edges at all, so
@@ -520,7 +522,7 @@ async function tryReroute(
         rerouted = await routeWaypoints(waypoints, radarMode, apiKey);
     } catch (error) {
         console.warn(
-            `[RadarService] Ferry fallback re-route failed, keeping the best route so far: ` +
+            `[RadarService] Re-route failed, keeping the best route so far: ` +
             `${error instanceof Error ? error.message : "unknown"}`
         );
         return null;
@@ -560,7 +562,7 @@ async function applyFerryFallback(
     waypoints: [number, number][];
     routed: RoutedWaypoints;
     diagnostics?: RiverCrossingDiagnostics;
-    /** False when the route was built without water data that may soon be available. */
+    /** False when the repair could not finish now but may on the next request. */
     cacheable?: boolean;
 }> {
     const threshold = ROUTE_QUALITY.longEdgeThresholdMeters[mode];
@@ -623,7 +625,7 @@ async function applyRiverRepair(
     waypoints: [number, number][];
     routed: RoutedWaypoints;
     diagnostics?: RiverCrossingDiagnostics;
-    /** False when the route was built without water data that may soon be available. */
+    /** False when the repair could not finish now but may on the next request. */
     cacheable?: boolean;
 }> {
     const repair = await repairRiverCrossings(waypoints, routed, mode, onProgress);
@@ -635,8 +637,14 @@ async function applyRiverRepair(
         return { ...fallback, cacheable: !repair.transient };
     }
 
+    // Without the re-route, Radar's own route is still complete. It is not cached, so the
+    // repair gets another chance on the next request.
+    const rerouted = await tryReroute(repair.waypoints, radarMode, apiKey);
+    if (!rerouted) return { waypoints, routed, cacheable: false };
+
     waypoints = repair.waypoints;
-    routed = await routeWaypoints(waypoints, radarMode, apiKey);
+    routed = rerouted;
+    let cacheable = true;
 
     // Radar can still divert to a pier and back between two dry waypoints,
     // so pin a bridge into any leg that is still travelling on water.
@@ -652,8 +660,13 @@ async function applyRiverRepair(
         );
         if (pinned.repaired === 0) break;
 
+        const repinned = await tryReroute(pinned.waypoints, radarMode, apiKey);
+        if (!repinned) {
+            cacheable = false;
+            break;
+        }
         waypoints = pinned.waypoints;
-        routed = await routeWaypoints(waypoints, radarMode, apiKey);
+        routed = repinned;
         repair.diagnostics.repairedLegs += pinned.repaired;
     }
 
@@ -663,7 +676,7 @@ async function applyRiverRepair(
         `${repair.diagnostics.unbridgedRuns} unbridged, ${repair.diagnostics.repairedLegs} leg(s) pinned`
     );
 
-    return { waypoints, routed, diagnostics: repair.diagnostics };
+    return { waypoints, routed, diagnostics: repair.diagnostics, cacheable };
 }
 
 /**
@@ -673,6 +686,7 @@ async function applyRiverRepair(
  * @param options - Configuration options including coordinates and mode.
  * @param onProgress - Optional; told about slow stages (see `RouteProgressStage`).
  * @returns A GeoJSON FeatureCollection containing the route.
+ * @throws NoRouteError when Radar has no route for part of the shape.
  */
 export async function getRadarRoute(
     options: RouteGenerationOptions,
@@ -733,29 +747,6 @@ export async function getRadarRoute(
     const repaired = await applyRiverRepair(waypoints, routed, mode as TransportMode, radarMode, RADAR_API_KEY, onProgress);
     waypoints = repaired.waypoints;
     routed = repaired.routed;
-
-    // If no features were generated (e.g. API errors for all chunks), fallback to straight line
-    if (routed.features.length === 0) {
-        console.warn('[RadarService] No features generated, falling back to straight line');
-        return {
-            type: "FeatureCollection",
-            features: [
-                {
-                    type: "Feature",
-                    properties: {
-                        summary: {
-                            distance: 0,
-                            duration: 0
-                        }
-                    },
-                    geometry: {
-                        type: "LineString",
-                        coordinates: waypoints.map(p => [p[1], p[0]]) // GeoJSON is [lng, lat]
-                    }
-                }
-            ]
-        };
-    }
 
     console.log(`[RadarService] Route generated: ${routed.coordinates.length} route points, ${(routed.distance / 1000).toFixed(2)}km, ${Math.round(routed.duration / 60)}min`);
 
@@ -825,10 +816,10 @@ export async function getRadarRoute(
         ]
     };
 
-    // A route built while the water lookup was failing would otherwise outlive
-    // the background fill that fixes it by a whole cache TTL.
+    // A route whose river repair failed, on the water lookup or a re-route, would
+    // otherwise be served unrepaired for a whole cache TTL.
     if (repaired.cacheable === false) {
-        console.log(`[RadarService] Not caching: built without water data that may soon be available`);
+        console.log(`[RadarService] Not caching: the river repair could not finish`);
     } else {
         await writeCachedRoute(cacheKey, result);
     }
@@ -864,7 +855,8 @@ export async function getRadarAutocomplete(query: string): Promise<AutocompleteR
             method: "GET",
             headers: {
                 "Authorization": RADAR_API_KEY
-            }
+            },
+            signal: AbortSignal.timeout(RADAR_API.autocompleteTimeoutMs),
         });
 
         if (!response.ok) {

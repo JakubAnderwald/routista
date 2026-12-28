@@ -68,6 +68,8 @@ describe('withRateLimit', () => {
                 extra: expect.objectContaining({ path: '/api/radar/directions' }),
             })
         );
+        // No client IPs in Sentry, matching SENTRY_DATA_COLLECTION.
+        expect(JSON.stringify(mockCaptureMessage.mock.calls)).not.toContain('203.0.113.7');
     });
 
     it('counts a bucketed endpoint under its own key and limit', async () => {

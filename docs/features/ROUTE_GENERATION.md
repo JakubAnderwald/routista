@@ -199,7 +199,7 @@ Routes cached in Upstash Redis:
 
 | Setting | Value |
 |---------|-------|
-| Cache key | `route:{mode}:{hash}` |
+| Cache key | `route:v7:{mode}:{hash}` |
 | Hash | djb2 of coordinates (5 decimal precision) |
 | TTL | 24 hours |
 | Fallback | API call if cache miss or Redis unavailable |
@@ -217,9 +217,9 @@ Routes cached in Upstash Redis:
 | Error | Cause | Resolution |
 |-------|-------|------------|
 | "At least 2 coordinates required" | Empty or single point | Check shape extraction |
-| "Route not found" | No roads between points | Try different location |
+| `code: "no-route"` (422) | Radar has no route for part of the shape | Try a different location, mode or shape |
+| `code: "failed"` (500) | Radar error or timeout (20 s per request) | Try again |
 | "Rate limit exceeded" | Too many requests | Wait and retry |
-| Chunk failure | API timeout or error | Automatic retry (1x) |
 
 ## Performance
 

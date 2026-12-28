@@ -36,7 +36,6 @@ export async function withRateLimit(
         Sentry.captureMessage("Rate limit exceeded", {
             level: "warning",
             extra: {
-                ip: clientIP,
                 path: new URL(request.url).pathname,
                 bucket: bucket ?? 'default',
                 limit: config.limit,

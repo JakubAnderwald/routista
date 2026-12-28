@@ -194,6 +194,19 @@ describe('CreateClient', () => {
         expect(revokeObjectURL).toHaveBeenLastCalledWith('blob:2');
     });
 
+    it('ignores an example that finishes downloading after leaving the page', async () => {
+        let arrive!: (response: unknown) => void;
+        vi.stubGlobal('fetch', vi.fn(() => new Promise(resolve => { arrive = resolve; })));
+        const { unmount } = render(<CreateClient />);
+        fireEvent.click(screen.getByLabelText('star'));
+
+        unmount();
+        await act(async () => arrive({ blob: async () => new Blob(['x']) }));
+
+        expect(createObjectURL).not.toHaveBeenCalled();
+        expect(mocks.extract).not.toHaveBeenCalled();
+    });
+
     it('accepts a drawn shape without an image', () => {
         render(<CreateClient />);
 

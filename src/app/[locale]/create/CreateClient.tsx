@@ -69,7 +69,14 @@ export default function CreateClient() {
         if (imageUrlRef.current) URL.revokeObjectURL(imageUrlRef.current);
         imageUrlRef.current = url;
     };
-    useEffect(() => () => replaceImageUrl(null), []);
+    const mountedRef = useRef(false);
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+            replaceImageUrl(null);
+        };
+    }, []);
     const [center, setCenter] = useState<[number, number]>([51.505, -0.09]);
     const [radius, setRadius] = useState(1000);
     // For variant A, start with null mode; for variant B, default to foot-walking
@@ -100,6 +107,8 @@ export default function CreateClient() {
     };
     
     const handleImageSelect = async (file: File, source: ShapeSource = 'upload') => {
+        // An example can finish downloading after the user left; nothing would revoke its URL.
+        if (!mountedRef.current) return;
         const url = URL.createObjectURL(file);
         replaceImageUrl(url);
         setImageUrl(url);

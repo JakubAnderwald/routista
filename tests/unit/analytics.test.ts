@@ -10,6 +10,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // Mock posthog-js before importing analytics
 vi.mock('posthog-js', () => ({
     default: {
+        init: vi.fn(),
+        register: vi.fn(),
         capture: vi.fn(),
     },
 }));
@@ -20,6 +22,8 @@ import posthog from 'posthog-js';
 describe('analytics', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        // Don't depend on a key exported in the developer's shell
+        vi.stubEnv('NEXT_PUBLIC_POSTHOG_KEY', 'phc_test_key');
         // Reset window.location for each test
         vi.stubGlobal('window', {
             location: {
@@ -30,6 +34,7 @@ describe('analytics', () => {
 
     afterEach(() => {
         vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
     });
 
     describe('track', () => {

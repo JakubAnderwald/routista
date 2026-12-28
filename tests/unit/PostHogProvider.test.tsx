@@ -279,13 +279,14 @@ describe('PostHogProvider', () => {
       consoleLogSpy.mockRestore();
     });
 
-    it('should skip initialization on IPv6 localhost (::1)', async () => {
+    // Browsers report the bracketed form
+    it.each(['::1', '[::1]'])('should skip initialization on IPv6 localhost (%s)', async (hostname) => {
       const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
       process.env.NEXT_PUBLIC_POSTHOG_KEY = 'phc_test_key';
       
       // Mock IPv6 localhost
       Object.defineProperty(window, 'location', {
-        value: { hostname: '::1' },
+        value: { hostname },
         writable: true,
       });
 

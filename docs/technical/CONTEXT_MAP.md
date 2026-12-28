@@ -41,6 +41,7 @@ This file maps concepts and features to their source of truth in the codebase. U
 | **UI Variant Config** | `src/config.ts`, `src/components/ABTestProvider.tsx` | Feature flag for UI variant (A or B). See `docs/features/UI_VARIANTS.md`. |
 | **App Configuration** | `src/config.ts`, `src/config/` | Centralized config: routing tolerances, API settings, geo constants, image processing, feature toggles (`stravaEnabled`, `uiVariant`). |
 | **Deployment & Hosting** | `docs/technical/ARCHITECTURE.md` (Deployment section) | Vercel setup, environments (Production/Preview), env vars. |
+| **Nightly Maintenance** | `scripts/nightly/`, `tests/unit/nightlyRules.test.ts` | Unattended nightly job on the Mac mini: Dependabot, Sentry, security alerts. `merge.mjs` is its only way to merge. See `docs/technical/NIGHTLY_MAINTENANCE.md`. |
 | **Cloud Session Skills** | `.claude/hooks/sync-cloud-skills.sh`, `.claude/settings.json` | `SessionStart` hook that clones the personal skills repo into `.claude/skills/` on cloud session VMs only. See `docs/technical/CLOUD_SESSIONS.md`. |
 
 ## 📂 File Tree & Purpose
@@ -129,6 +130,7 @@ This file maps concepts and features to their source of truth in the codebase. U
     *   `radarFixtures.test.ts`: fixture replay matching (tolerates float noise between Node versions).
     *   `utils.test.ts`: Utility function tests.
     *   `analytics.test.ts`: Analytics service tests (tracking, localhost, timing).
+    *   `nightlyRules.test.ts`: What the nightly job may merge, whose answers it accepts, when a Sentry issue returns.
     *   `fastGlobShim.test.ts`: The ESLint plugin resolves `fast-glob` to `shims/fast-glob`, and literal directories aren't expanded.
 *   `integration/exampleImages.test.ts`: Every built-in example image yields a usable shape.
 *   `components/`: Component tests using React Testing Library.
@@ -232,3 +234,4 @@ Architecture and developer guides:
 | `DEBUGGING.md` | Console logs, troubleshooting |
 | `CONTEXT_MAP.md` | This file - concept-to-file mapping |
 | `CLOUD_SESSIONS.md` | Personal skills in cloud sessions: the SessionStart hook, its setup, and why a hook |
+| `NIGHTLY_MAINTENANCE.md` | The nightly maintenance job: answering, pausing, merge rules, setup |

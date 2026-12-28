@@ -131,7 +131,8 @@
         },
         "processing": {
             "title": "Berechne...",
-            "description": "Deine Form wird an das Straßennetz angepasst."
+            "description": "Deine Form wird an das Straßennetz angepasst.",
+            "riverCheck": "Deine Route überquert einen Fluss. Wir prüfen gerade, wo die Brücken sind, damit sie nicht durchs Wasser führt. Das kann bis zu einer halben Minute dauern."
         },
         "result": {
             "title": "Deine Route",
@@ -163,7 +164,10 @@
         "long": "Lang",
         "fineTune": "Feinabstimmung",
         "meters": "Meter",
-        "instructions": "Ziehe die Karte, um den Mittelpunkt zu wählen. Wähle Modus und Routenlänge."
+        "instructions": "Ziehe die Karte, um den Mittelpunkt zu wählen. Wähle Modus und Routenlänge.",
+        "searchPlaceholder": "Ort suchen (z. B. Berlin)",
+        "searchRateLimited": "Zu viele Suchanfragen. Bitte warte eine Minute und versuche es erneut.",
+        "searchFailed": "Suche fehlgeschlagen. Bitte versuche es erneut."
     },
     "ImageUpload": {
         "title": "Lade deine Form hoch",

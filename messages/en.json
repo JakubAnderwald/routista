@@ -131,7 +131,8 @@
         },
         "processing": {
             "title": "Crunching the numbers...",
-            "description": "Matching your shape to the road network."
+            "description": "Matching your shape to the road network.",
+            "riverCheck": "Your route crosses a river, so we're checking where the bridges are to keep you out of the water. This can take up to half a minute."
         },
         "result": {
             "title": "Your Route",
@@ -163,7 +164,10 @@
         "long": "Long",
         "fineTune": "Fine-tune",
         "meters": "meters",
-        "instructions": "Drag the map to position the center. Select mode and route length."
+        "instructions": "Drag the map to position the center. Select mode and route length.",
+        "searchPlaceholder": "Search location (e.g. New York)",
+        "searchRateLimited": "Too many searches. Please wait a minute and try again.",
+        "searchFailed": "Search failed. Please try again."
     },
     "ImageUpload": {
         "title": "Upload your shape",

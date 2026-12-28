@@ -2,11 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Client, Event } from '@sentry/core';
 
 // Each config calls Sentry.init at import time; capture the options it passes.
-const { init } = vi.hoisted(() => ({ init: vi.fn() }));
+const { init, replayIntegration } = vi.hoisted(() => ({ init: vi.fn(), replayIntegration: vi.fn() }));
 
 vi.mock('@sentry/nextjs', () => ({
     init,
-    replayIntegration: vi.fn(),
+    replayIntegration,
     captureRouterTransitionStart: vi.fn(),
 }));
 
@@ -50,6 +50,16 @@ describe.each(CONFIGS)('%s Sentry config', (_name, load) => {
 
         const { SENTRY_DATA_COLLECTION } = await import('../../src/lib/sentryDataCollection');
         expect(init).toHaveBeenCalledWith(expect.objectContaining({ dataCollection: SENTRY_DATA_COLLECTION }));
+    });
+
+    // @sentry/nextjs 11 defaults this to true, and Sentry then titles message issues after a
+    // minified function name ("im", "r4") instead of the message.
+    it('turns off synthetic stack traces on messages', async () => {
+        vi.stubEnv('NEXT_PUBLIC_VERCEL_ENV', 'production');
+
+        await load();
+
+        expect(init).toHaveBeenCalledWith(expect.objectContaining({ attachStacktrace: false }));
     });
 });
 
@@ -175,5 +185,23 @@ describe('client Sentry config: browser-extension filters', () => {
     it('keeps an app error that merely mentions an extension URL in its message', () => {
         const frames = [{ filename: 'https://www.routista.eu/_next/static/chunks/app.js' }];
         expect(shouldDrop(exception('Failed to load safari-web-extension://x/icon.png', frames))).toBe(false);
+    });
+});
+
+// Undo changes only the drawing <svg>, which blockAllMedia hides from Replay, so fast undoing
+// looked like a rage click on a dead button (ROUTISTA-B). ShapeEditor.test.tsx checks that the
+// selector matches the rendered button.
+describe('client Sentry config: replay', () => {
+    it('ignores the shape editor undo button in slow-click detection', async () => {
+        vi.resetModules();
+        replayIntegration.mockClear();
+
+        await import('../../instrumentation-client');
+
+        expect(replayIntegration).toHaveBeenCalledWith(expect.objectContaining({
+            maskAllText: true,
+            blockAllMedia: true,
+            slowClickIgnoreSelectors: ['[data-testid="shape-undo-button"]'],
+        }));
     });
 });

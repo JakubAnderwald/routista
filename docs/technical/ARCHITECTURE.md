@@ -76,18 +76,42 @@ State is primarily managed in the parent page (`src/app/create/page.tsx` or simi
 
 **Files:** `src/lib/radarService.ts`, `src/lib/redisClient.ts`
 
-**Cache key is versioned** (`route:v2:`). Bump it whenever a change makes previously cached
+**Cache key is versioned** (`route:v6:`; v6 dropped routes cached with a ferry leg while Overpass was failing). Bump it whenever a change makes previously cached
 routes wrong, or stale routes are served for up to 24 hours after a fix ships.
 
 ### OSM Water Data (Overpass, cached in Upstash Redis)
-- Water polygons and bridges are fetched from the public Overpass API
+- Water polygons and bridges are fetched from public Overpass instances: overpass-api.de
+  first, then overpass.private.coffee and overpass.openstreetmap.fr (`OVERPASS_URLS` overrides
+  the list). The main instance is often at capacity, so the request path races them: the next
+  one starts as soon as the previous fails, or after 3 s without an answer. The first usable
+  answer wins and the rest are aborted. Only worldwide instances belong in the list, since a
+  regional one would answer "no water" outside its area and that would be cached.
+- A 200 whose `remark` says the query hit Overpass's own timeout or memory limit counts as a
+  failure, not as an empty area
+- Sentry hears about it only when every instance fails ("Overpass fetch failed", tagged
+  `overpass.failure` by the primary's cause, with each instance's reason in `extra.failures`)
 - Cache TTL: 30 days, keyed by a bounding box snapped to a ~1.1 km grid, plus a per-lambda
   in-memory cache
 - Only fetched for walking and cycling routes that show signs of having used a ferry, so most
   routes never call it
-- Graceful fallback: if Overpass is slow or down, the route is returned exactly as Radar
-  produced it. One attempt with a 15 s timeout bounds the delay, and a failure is remembered
-  for 60 s so an outage does not make every request pay it again.
+- Graceful fallback: one attempt with a 35 s budget shared by all instances bounds the delay
+  (public instances took 8-40 s for one query under load on 2026-11-19, so 15 s timed every one
+  out), and a failure is remembered for 60 s so an outage does not make every request pay it again.
+- No-data fallback: when the lookup fails, waypoints within 100 m of a ferry-length edge
+  (`ferryFallbackRadiusMeters`) are dropped and the route re-routed, repeating while each pass
+  cuts ferry-edge length without making the route longer; otherwise Radar's route is kept.
+  Measured live with Overpass unavailable: water on the London walking heart 7.2 km -> 3.0 km,
+  on the star 3.5 km -> 0.45 km; the cycling heart is left as Radar drew it.
+- Background fill: a failed lookup is retried once after the response (`after()`), with a
+  90 s budget (`overpassBackgroundTimeoutMs`), and cached, so the next route in the area gets
+  the full bridge repair.
+- Progress: a client sending `Accept: application/x-ndjson` to `/api/radar/directions` gets
+  NDJSON (`src/lib/routeProgress.ts`): a `{"type":"progress","stage":"river-check"}` line when
+  the OSM lookup starts and `river-check-done` when it ends, then one `result` or `error` line.
+  The create page shows "your route crosses a river" only if the lookup is still running after
+  3 s (`RIVER_CHECK_NOTICE_DELAY_MS`). Other clients still get plain JSON. The route keeps the
+  platform's default duration limit (300 s on Fluid compute): a 35 s lookup plus up to five
+  chunked Radar passes would not fit in 60 s.
 - Responses over 800 KB are kept in the per-process cache only, which is bounded to 16 entries
 
 **Files:** `src/lib/overpassService.ts`, `src/lib/riverCrossing.ts`.
@@ -103,11 +127,29 @@ See `docs/technical/ISSUE_47_BASELINE.md`.
 
 **Files:** `src/lib/apiRateLimit.ts`, `src/lib/rateLimit.ts`, `src/app/api/radar/*/route.ts`
 
+### API Request Validation
+- Malformed requests get a `400` with `{ error }` and are not reported to Sentry: invalid JSON,
+  a body that is not an object, a missing or empty autocomplete `query`, `coordinates` that are
+  not at least two `[lat, lng]` points within ±90/±180, and a `mode` that is not a string.
+  An unknown mode string still falls back to driving. Bots and scanners send these constantly; as `500`s they
+  would fill Sentry with errors that are not ours.
+- Only failures past validation (Radar errors, unexpected exceptions) return `500` and go to
+  Sentry with the endpoint as context.
+- Rate limiting runs first, so malformed requests still count toward the per-IP limit.
+
+**Files:** `src/lib/apiRequest.ts`, `src/app/api/radar/*/route.ts`
+
 ### Error Tracking (Sentry)
 - Client, server, and edge runtime error capture
 - Global error boundary for React errors
 - API route errors captured with context
 - Rate limit blocks logged as warnings
+- `attachStacktrace: false` in all three configs. `@sentry/nextjs` 11 defaults it to true, and
+  Sentry then titles `captureMessage` issues after the top frame's function name, minified in
+  production ("im", "r4") instead of the message.
+- Server code is built unminified (`experimental.turbopackMinify.server: false` in
+  `next.config.ts`), so server stack frames carry real function names and grouping does not
+  shift between deploys. Client and edge bundles stay minified.
 
 Every event is tagged with `environment` (`production` / `preview` / `development`) so one
 shared Sentry project can separate the three. Filter by environment in the Sentry UI.
@@ -126,6 +168,11 @@ promise rejections. `denyUrls` drops errors whose top frame is an extension scri
 (`*-extension://`, or Safari's `webkit-masked-url://hidden/`). Dropping an error also skips
 its error replay, which saves Free-plan quota. `tests/unit/sentryConfig.test.ts` guards both
 lists.
+
+Replay reports a rage click when repeated clicks on a button cause no DOM change. It cannot see
+inside `<svg>` elements, because `blockAllMedia` blocks them, so a button that only changes an
+SVG looks dead. The shape editor's Undo button is one, and is listed in
+`slowClickIgnoreSelectors` (ROUTISTA-B).
 
 What the SDK collects on its own is pinned in `src/lib/sentryDataCollection.ts` and passed as
 `dataCollection` by all three configs. The values are the ones `@sentry/nextjs` 10 resolves by
@@ -147,7 +194,16 @@ credential and `x-vercel-ip-*` headers come through as `[Filtered]`. The `query`
 deprecated in SDK 10 and removed in 11, where importing it there makes the config fail to
 load.
 
-**Files:** `instrumentation-client.ts`, `sentry.server.config.ts`, `sentry.edge.config.ts`, `src/lib/sentryDataCollection.ts`, `src/app/global-error.tsx`, `next.config.ts`, `middleware.ts`
+Server and edge init runs from `src/instrumentation.ts`, which must sit in `src/` next to
+`src/app`: Next.js only looks for it next to the app dir. While it sat at the repo root, the
+Vercel build left it out of every server function, and a missing instrumentation module fails
+silently, so `register()` never ran and no server-side error reached Sentry. Local
+`next start` still loaded it, which is why that went unnoticed.
+`tests/unit/instrumentation.test.ts` guards the location. Its `onRequestError` is the SDK's
+`captureRequestError`, which keeps the function alive until the event is flushed; a plain
+`captureException` there can be lost when Vercel suspends the function after the response.
+
+**Files:** `instrumentation-client.ts`, `src/instrumentation.ts`, `sentry.server.config.ts`, `sentry.edge.config.ts`, `src/lib/sentryDataCollection.ts`, `src/app/global-error.tsx`, `next.config.ts`, `middleware.ts`
 
 > Client init must live in `instrumentation-client.ts`, not `sentry.client.config.ts`. This
 > project builds with Turbopack, and `@sentry/nextjs` only injects the former on that path.

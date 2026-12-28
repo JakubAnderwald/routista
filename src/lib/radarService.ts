@@ -8,8 +8,9 @@ import {
     buildWaterIndex,
     WaterIndex,
 } from "./waterGeometry";
-import { BridgeIndex, buildBridgeIndex, planCrossings, repairWaterLegs } from "./riverCrossing";
+import { BridgeIndex, buildBridgeIndex, dropFerryWaypoints, planCrossings, repairWaterLegs } from "./riverCrossing";
 import { getWaterAndBridges } from "./overpassService";
+import type { RouteProgressCallback } from "./routeProgress";
 import { getRedisClient } from "./redisClient";
 import { FeatureCollection, Feature } from "geojson";
 import * as Sentry from "@sentry/nextjs";
@@ -269,6 +270,13 @@ async function routeWaypoints(
 
 /** What the river crossing repair changed, reported under `properties`. */
 interface RiverCrossingDiagnostics {
+    /**
+     * "no-osm-data": water data was unavailable, so waypoints beside the
+     * router's ferry edges were dropped instead of being moved onto bridges.
+     */
+    fallback?: "no-osm-data";
+    /** Waypoints the fallback dropped. */
+    waypointsDropped?: number;
     waypointsInWater: number;
     crossings: number;
     unbridgedRuns: number;
@@ -330,18 +338,23 @@ function repairBoundingBox(
  * @param waypoints - Waypoints as routed in the first pass.
  * @param routed - The first pass's result.
  * @param mode - Transport mode.
+ * @param onProgress - Told `"river-check"` just before OSM data is looked up.
  * @returns Repaired waypoints with the geometry needed for a second pass, or
  *   null when no repair is needed or possible.
  */
 async function repairRiverCrossings(
     waypoints: [number, number][],
     routed: RoutedWaypoints,
-    mode: TransportMode
+    mode: TransportMode,
+    onProgress?: RouteProgressCallback
 ): Promise<{
     waypoints: [number, number][];
-    water: WaterIndex;
-    bridges: BridgeIndex;
+    /** Absent for the no-data fallback, which has no geometry to pin bridges with. */
+    water?: WaterIndex;
+    bridges?: BridgeIndex;
     diagnostics: RiverCrossingDiagnostics;
+    /** Set by the no-data fallback when the lookup failed rather than being skipped. */
+    transient?: boolean;
 } | null> {
     if (!RIVER_CROSSING.affectedModes.includes(mode)) return null;
 
@@ -354,10 +367,15 @@ async function repairRiverCrossings(
     );
 
     const bbox = repairBoundingBox(routed, threshold);
-    if (!bbox) return null;
+    // Too big to fetch is permanent, so that route may be cached as it is.
+    if (!bbox) return ferryFallback(waypoints, routed, threshold, false);
 
+    // A cache miss can wait tens of seconds on public Overpass; let the UI say why.
+    onProgress?.("river-check");
     const osm = await getWaterAndBridges(bbox);
-    if (!osm) return null;
+    onProgress?.("river-check-done");
+    // A failed lookup is transient: the background fill may soon have the data.
+    if (!osm) return ferryFallback(waypoints, routed, threshold, true);
 
     const water = buildWaterIndex(osm);
     const bridges = buildBridgeIndex(osm, water);
@@ -380,13 +398,286 @@ async function repairRiverCrossings(
 }
 
 /**
+ * The repair to use when no water data is available: drop the waypoints
+ * beside the router's ferry edges, so it re-routes over a bridge.
+ *
+ * @param waypoints - Waypoints as routed in the first pass.
+ * @param routed - The first pass's result.
+ * @param threshold - Ferry-length edge threshold for the mode.
+ * @param transient - Whether the data was unavailable only for now (a failed
+ *   lookup), so the result must not be cached as if the repair had run.
+ * @returns Reduced waypoints and diagnostics; null if nothing was dropped and
+ *   the cause was permanent. With a transient cause and nothing to drop, the
+ *   waypoints come back unchanged so the caller still skips the route cache.
+ */
+function ferryFallback(
+    waypoints: [number, number][],
+    routed: RoutedWaypoints,
+    threshold: number,
+    transient: boolean
+): { waypoints: [number, number][]; diagnostics: RiverCrossingDiagnostics; transient: boolean } | null {
+    const plan = dropFerryWaypoints(
+        waypoints,
+        routed.legPaths.values(),
+        threshold,
+        RIVER_CROSSING.ferryFallbackRadiusMeters
+    );
+    if (!plan && !transient) return null;
+
+    if (plan) {
+        console.warn(`[RadarService] No water data; dropping ${plan.dropped} waypoint(s) beside ferry edges`);
+    }
+    return {
+        waypoints: plan?.waypoints ?? waypoints,
+        transient,
+        diagnostics: {
+            fallback: "no-osm-data",
+            waypointsDropped: plan?.dropped ?? 0,
+            waypointsInWater: 0,
+            crossings: 0,
+            unbridgedRuns: 0,
+            repairedLegs: 0,
+            bridges: [],
+        },
+    };
+}
+
+/**
+ * Reads a cached route from Redis, if Redis is configured.
+ *
+ * @param cacheKey - Route cache key.
+ * @returns The cached route, or null on a miss, a Redis error, or no Redis.
+ */
+async function readCachedRoute(cacheKey: string): Promise<FeatureCollection | null> {
+    const redis = getRedisClient();
+    if (!redis) {
+        console.log(`[RadarService] Redis not configured, proceeding without cache`);
+        return null;
+    }
+
+    try {
+        const cachedResult = await redis.get<FeatureCollection>(cacheKey);
+        if (cachedResult) {
+            console.log(`[RadarService] Cache HIT for key: ${cacheKey}`);
+            return cachedResult;
+        }
+        console.log(`[RadarService] Cache MISS for key: ${cacheKey}`);
+    } catch (cacheError) {
+        // Redis error - continue without cache
+        console.log(`[RadarService] Cache error, proceeding without cache: ${cacheError instanceof Error ? cacheError.message : 'unknown error'}`);
+    }
+    return null;
+}
+
+/**
+ * Caches a route for future requests, if Redis is configured. Errors are logged, not thrown.
+ *
+ * @param cacheKey - Route cache key.
+ * @param result - Route to store.
+ */
+async function writeCachedRoute(cacheKey: string, result: FeatureCollection): Promise<void> {
+    const redis = getRedisClient();
+    if (!redis) return;
+
+    try {
+        await redis.set(cacheKey, result, { ex: CACHE.ttlSeconds });
+        console.log(`[RadarService] Cached result with key: ${cacheKey} (TTL: ${CACHE.ttlSeconds}s)`);
+    } catch (cacheError) {
+        // Redis error - continue without caching
+        console.log(`[RadarService] Failed to cache result: ${cacheError instanceof Error ? cacheError.message : 'unknown error'}`);
+    }
+}
+
+/**
+ * Total length of a pass's ferry-length edges: how much of it the router
+ * spent on ways no pedestrian or cyclist can use.
+ */
+function ferryMetersOf(routed: RoutedWaypoints, thresholdMeters: number): number {
+    let total = 0;
+    for (const path of routed.legPaths.values()) {
+        for (let i = 0; i < path.length - 1; i++) {
+            const edge = calculateDistance(path[i], path[i + 1]);
+            if (edge > thresholdMeters) total += edge;
+        }
+    }
+    return total;
+}
+
+/**
+ * One fallback re-route, or null when it failed or came back empty.
+ *
+ * A failed request must not cost the user the route they already have, and an
+ * empty answer has no ferry edges only because it has no edges at all, so
+ * neither may win against the current best.
+ */
+async function tryReroute(
+    waypoints: [number, number][],
+    radarMode: string,
+    apiKey: string
+): Promise<RoutedWaypoints | null> {
+    let rerouted: RoutedWaypoints;
+    try {
+        rerouted = await routeWaypoints(waypoints, radarMode, apiKey);
+    } catch (error) {
+        console.warn(
+            `[RadarService] Ferry fallback re-route failed, keeping the best route so far: ` +
+            `${error instanceof Error ? error.message : "unknown"}`
+        );
+        return null;
+    }
+    const empty = rerouted.features.length === 0 || rerouted.legPaths.size === 0 || rerouted.distance <= 0;
+    return empty ? null : rerouted;
+}
+
+/**
+ * The no-data repair: drop waypoints beside ferry edges, re-route, and repeat
+ * while each pass cuts ferry travel without making the route longer. A pass
+ * that does neither is discarded, so the fallback never returns a route that
+ * uses more ferry, or is longer, than the one Radar produced.
+ *
+ * Length is checked as well because ferry travel is not always one long
+ * edge: where Radar splits a ferry way at many snapped waypoints the edges are
+ * short, and dropping some waypoints can send the router on a bigger detour.
+ *
+ * @param waypoints - Waypoints as routed in the first pass.
+ * @param routed - The first pass's result.
+ * @param reduced - The first pass's waypoints with the ferry ones dropped.
+ * @param diagnostics - The fallback's diagnostics, updated with the total dropped.
+ * @param mode - Transport mode.
+ * @param radarMode - Radar's name for the mode.
+ * @param apiKey - Radar API key.
+ * @returns The best waypoints and routing, with diagnostics when it helped.
+ */
+async function applyFerryFallback(
+    waypoints: [number, number][],
+    routed: RoutedWaypoints,
+    reduced: [number, number][],
+    diagnostics: RiverCrossingDiagnostics,
+    mode: TransportMode,
+    radarMode: string,
+    apiKey: string
+): Promise<{
+    waypoints: [number, number][];
+    routed: RoutedWaypoints;
+    diagnostics?: RiverCrossingDiagnostics;
+    /** False when the route was built without water data that may soon be available. */
+    cacheable?: boolean;
+}> {
+    const threshold = ROUTE_QUALITY.longEdgeThresholdMeters[mode];
+    let best = { waypoints, routed, ferryMeters: ferryMetersOf(routed, threshold) };
+    const original = best;
+    let candidate: [number, number][] | null = reduced === waypoints ? null : reduced;
+
+    for (let pass = 0; candidate && pass < RIVER_CROSSING.maxRepairPasses; pass++) {
+        const rerouted = await tryReroute(candidate, radarMode, apiKey);
+        if (!rerouted) break;
+
+        const ferryMeters = ferryMetersOf(rerouted, threshold);
+        if (ferryMeters >= best.ferryMeters || rerouted.distance > best.routed.distance) break;
+
+        best = { waypoints: candidate, routed: rerouted, ferryMeters };
+        if (ferryMeters === 0) break;
+        candidate = dropFerryWaypoints(
+            candidate,
+            rerouted.legPaths.values(),
+            threshold,
+            RIVER_CROSSING.ferryFallbackRadiusMeters
+        )?.waypoints ?? null;
+    }
+
+    if (best === original) {
+        if (candidate !== null || reduced !== waypoints) {
+            console.log(`[RadarService] Ferry fallback did not reduce ferry travel; keeping Radar's route`);
+        }
+        return { waypoints, routed };
+    }
+
+    diagnostics.waypointsDropped = waypoints.length - best.waypoints.length;
+    console.log(
+        `[RadarService] Ferry fallback: dropped ${diagnostics.waypointsDropped} waypoint(s), ` +
+        `${Math.round(best.ferryMeters)}m of ferry edges left`
+    );
+    return { waypoints: best.waypoints, routed: best.routed, diagnostics };
+}
+
+/**
+ * Runs the river crossing repair on a first routing pass and re-routes when it
+ * moved waypoints.
+ *
+ * @param waypoints - Waypoints as routed in the first pass.
+ * @param routed - The first pass's result.
+ * @param mode - Transport mode.
+ * @param radarMode - Radar's name for the mode.
+ * @param apiKey - Radar API key.
+ * @param onProgress - Told `"river-check"` when OSM data is looked up.
+ * @returns Final waypoints and routing, plus diagnostics when a repair ran.
+ */
+async function applyRiverRepair(
+    waypoints: [number, number][],
+    routed: RoutedWaypoints,
+    mode: TransportMode,
+    radarMode: string,
+    apiKey: string,
+    onProgress?: RouteProgressCallback
+): Promise<{
+    waypoints: [number, number][];
+    routed: RoutedWaypoints;
+    diagnostics?: RiverCrossingDiagnostics;
+    /** False when the route was built without water data that may soon be available. */
+    cacheable?: boolean;
+}> {
+    const repair = await repairRiverCrossings(waypoints, routed, mode, onProgress);
+    if (!repair) return { waypoints, routed };
+    if (repair.diagnostics.fallback) {
+        const fallback = await applyFerryFallback(
+            waypoints, routed, repair.waypoints, repair.diagnostics, mode, radarMode, apiKey
+        );
+        return { ...fallback, cacheable: !repair.transient };
+    }
+
+    waypoints = repair.waypoints;
+    routed = await routeWaypoints(waypoints, radarMode, apiKey);
+
+    // Radar can still divert to a pier and back between two dry waypoints,
+    // so pin a bridge into any leg that is still travelling on water.
+    // Pinning one leg can expose another, so repeat until nothing changes.
+    const { water, bridges } = repair;
+    for (let pass = 0; water && bridges && pass < RIVER_CROSSING.maxRepairPasses; pass++) {
+        const pinned = repairWaterLegs(
+            waypoints,
+            routed.legPaths,
+            water,
+            bridges,
+            ROUTE_QUALITY.longEdgeThresholdMeters[mode]
+        );
+        if (pinned.repaired === 0) break;
+
+        waypoints = pinned.waypoints;
+        routed = await routeWaypoints(waypoints, radarMode, apiKey);
+        repair.diagnostics.repairedLegs += pinned.repaired;
+    }
+
+    console.log(
+        `[RadarService] River repair: ${repair.diagnostics.waypointsInWater} waypoints in water, ` +
+        `${repair.diagnostics.crossings} bridge crossing(s), ` +
+        `${repair.diagnostics.unbridgedRuns} unbridged, ${repair.diagnostics.repairedLegs} leg(s) pinned`
+    );
+
+    return { waypoints, routed, diagnostics: repair.diagnostics };
+}
+
+/**
  * Generates a route by calling the Radar API.
  * This function is designed to be used server-side to keep API keys secure.
  *
  * @param options - Configuration options including coordinates and mode.
+ * @param onProgress - Optional; told about slow stages (see `RouteProgressStage`).
  * @returns A GeoJSON FeatureCollection containing the route.
  */
-export async function getRadarRoute(options: RouteGenerationOptions): Promise<FeatureCollection> {
+export async function getRadarRoute(
+    options: RouteGenerationOptions,
+    onProgress?: RouteProgressCallback
+): Promise<FeatureCollection> {
     const { coordinates, mode } = options;
 
     if (!coordinates || !Array.isArray(coordinates) || coordinates.length < 2) {
@@ -404,25 +695,8 @@ export async function getRadarRoute(options: RouteGenerationOptions): Promise<Fe
     // Generate cache key from simplified coordinates and mode
     const cacheKey = `${CACHE.routeKeyPrefix}${mode}:${hashCoordinates(simplifiedCoordinates as [number, number][])}`;
     
-    // Get Redis client (may be null if not configured)
-    const redis = getRedisClient();
-    
-    // Try to get cached result (only if Redis is configured)
-    if (redis) {
-        try {
-            const cachedResult = await redis.get<FeatureCollection>(cacheKey);
-            if (cachedResult) {
-                console.log(`[RadarService] Cache HIT for key: ${cacheKey}`);
-                return cachedResult;
-            }
-            console.log(`[RadarService] Cache MISS for key: ${cacheKey}`);
-        } catch (cacheError) {
-            // Redis error - continue without cache
-            console.log(`[RadarService] Cache error, proceeding without cache: ${cacheError instanceof Error ? cacheError.message : 'unknown error'}`);
-        }
-    } else {
-        console.log(`[RadarService] Redis not configured, proceeding without cache`);
-    }
+    const cachedResult = await readCachedRoute(cacheKey);
+    if (cachedResult) return cachedResult;
 
     const RADAR_API_KEY = process.env.NEXT_PUBLIC_RADAR_LIVE_PK || process.env.NEXT_PUBLIC_RADAR_TEST_PK;
 
@@ -456,35 +730,9 @@ export async function getRadarRoute(options: RouteGenerationOptions): Promise<Fe
     let waypoints = simplifiedCoordinates as [number, number][];
     let routed = await routeWaypoints(waypoints, radarMode, RADAR_API_KEY);
 
-    const repair = await repairRiverCrossings(waypoints, routed, mode as TransportMode);
-    if (repair) {
-        waypoints = repair.waypoints;
-        routed = await routeWaypoints(waypoints, radarMode, RADAR_API_KEY);
-
-        // Radar can still divert to a pier and back between two dry waypoints,
-        // so pin a bridge into any leg that is still travelling on water.
-        // Pinning one leg can expose another, so repeat until nothing changes.
-        for (let pass = 0; pass < RIVER_CROSSING.maxRepairPasses; pass++) {
-            const pinned = repairWaterLegs(
-                waypoints,
-                routed.legPaths,
-                repair.water,
-                repair.bridges,
-                ROUTE_QUALITY.longEdgeThresholdMeters[mode as TransportMode]
-            );
-            if (pinned.repaired === 0) break;
-
-            waypoints = pinned.waypoints;
-            routed = await routeWaypoints(waypoints, radarMode, RADAR_API_KEY);
-            repair.diagnostics.repairedLegs += pinned.repaired;
-        }
-
-        console.log(
-            `[RadarService] River repair: ${repair.diagnostics.waypointsInWater} waypoints in water, ` +
-            `${repair.diagnostics.crossings} bridge crossing(s), ` +
-            `${repair.diagnostics.unbridgedRuns} unbridged, ${repair.diagnostics.repairedLegs} leg(s) pinned`
-        );
-    }
+    const repaired = await applyRiverRepair(waypoints, routed, mode as TransportMode, radarMode, RADAR_API_KEY, onProgress);
+    waypoints = repaired.waypoints;
+    routed = repaired.routed;
 
     // If no features were generated (e.g. API errors for all chunks), fallback to straight line
     if (routed.features.length === 0) {
@@ -556,7 +804,7 @@ export async function getRadarRoute(options: RouteGenerationOptions): Promise<Fe
                         routedDuration: routed.duration
                     },
                     legs: routed.legs,
-                    ...(repair ? { riverCrossing: repair.diagnostics } : {}),
+                    ...(repaired.diagnostics ? { riverCrossing: repaired.diagnostics } : {}),
                     ...(cleanup.spurs.length > 0
                         ? {
                               spurCleanup: {
@@ -577,15 +825,12 @@ export async function getRadarRoute(options: RouteGenerationOptions): Promise<Fe
         ]
     };
 
-    // Cache the result for future requests (only if Redis is configured)
-    if (redis) {
-        try {
-            await redis.set(cacheKey, result, { ex: CACHE.ttlSeconds });
-            console.log(`[RadarService] Cached result with key: ${cacheKey} (TTL: ${CACHE.ttlSeconds}s)`);
-        } catch (cacheError) {
-            // Redis error - continue without caching
-            console.log(`[RadarService] Failed to cache result: ${cacheError instanceof Error ? cacheError.message : 'unknown error'}`);
-        }
+    // A route built while the water lookup was failing would otherwise outlive
+    // the background fill that fixes it by a whole cache TTL.
+    if (repaired.cacheable === false) {
+        console.log(`[RadarService] Not caching: built without water data that may soon be available`);
+    } else {
+        await writeCachedRoute(cacheKey, result);
     }
 
     return result;

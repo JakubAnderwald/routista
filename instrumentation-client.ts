@@ -51,6 +51,9 @@ Sentry.init({
     // See src/lib/sentryDataCollection.ts.
     dataCollection: SENTRY_DATA_COLLECTION,
 
+    // Messages titled by their text, not a minified function name. See sentry.server.config.ts.
+    attachStacktrace: false,
+
     // Local dev stays silent: the org is on Sentry's Free plan, where local events and
     // replays count against the same monthly quota as real traffic.
     enabled: environment !== 'development',
@@ -80,6 +83,10 @@ Sentry.init({
             // Additional Replay configuration goes in here, for example:
             maskAllText: true,
             blockAllMedia: true,
+            // Undo in the shape editor only changes the drawing <svg>, whose contents
+            // blockAllMedia hides from Replay. Replay sees no DOM change after the click, so
+            // fast undoing was reported as a rage click (Sentry ROUTISTA-B).
+            slowClickIgnoreSelectors: ['[data-testid="shape-undo-button"]'],
         }),
     ],
 });

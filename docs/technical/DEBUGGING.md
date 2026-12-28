@@ -124,11 +124,44 @@ Sentry only reports from Vercel deployments (see below), so verify on a preview 
 2. Trigger an error (e.g., generate route with bad params)
 3. Check Sentry Issues for the error with stack trace
 
+To check the **server** SDK specifically, trip the rate limiter from one machine and look for
+its warning. Browser events alone do not prove the server side works. This needs a deployment
+with Redis, which in practice means **production**: Preview has no Redis by design (see
+`DEV_SETUP.md`), so its rate limiter is off and this probe can never get a `429` there. It
+also uses up the per-IP limit for everyone behind your IP (an office or home NAT) for about a
+minute, so run it when nobody else on that network is using the app.
+
+```bash
+for i in $(seq 1 11); do
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'content-type: application/json' \
+    --data '{}' <deployment>/api/radar/autocomplete
+done
+```
+The `{}` body fails validation with a `400` before Radar is called, so this costs no Radar
+quota. The limit is 10 requests per minute per IP: the 11th returns `429` and should create a
+`Rate limit exceeded` warning with `runtime.name: node` (see below). Never getting a `429` means
+either the deployment has no Redis (a Preview, or production with Redis down: the limiter
+fails open and logs `[RateLimit] Redis not configured` or `Redis error, allowing request`), or
+your requests leave from rotating IPs (some proxies, VPNs and cloud sandboxes do this; the
+`X-RateLimit-Remaining` header then keeps resetting to 9). Events are sent asynchronously, so
+give it a few minutes. If the `429` arrives but the warning still never shows up, and other
+server-side events (`runtime.name: node`) are missing too, the server SDK
+is not reporting. Either `register()` is not running (check that `src/instrumentation.ts` still
+sits next to `src/app`), or `sentry.server.config.ts` is not sending (check
+`NEXT_PUBLIC_SENTRY_DSN`, and that `enabled` is true for that deployment's
+`NEXT_PUBLIC_VERCEL_ENV`).
+
+Malformed requests (invalid JSON, a body that is not an object, bad `coordinates` or `mode`) get a `400`
+and are deliberately not reported, so they cannot serve as a probe.
+
 ### Rate Limit Blocks in Sentry
 Blocked requests appear as warnings with level "warning" and message "Rate limit exceeded". Check `extra` data for IP and path.
 
 ### Browser-Extension Errors Are Dropped
 The client SDK drops errors raised by browser extensions before sending them. These are content scripts running inside our page, such as Safari's "Invalid call to runtime.sendMessage(). Tab not found." (ROUTISTA-5). The lists are `ignoreErrors` (messages) and `denyUrls` (extension script URLs) in `instrumentation-client.ts`. If a new extension message shows up in Sentry, add a pattern there and a case to `tests/unit/sentryConfig.test.ts`. Don't add a pattern broad enough to swallow our own errors.
+
+### Rage Clicks on Buttons That Only Change an SVG
+Replay hides SVG contents (`blockAllMedia`), so fast clicks on a button that only updates an SVG are reported as a rage click even when the button works (ROUTISTA-B, the shape editor's Undo). Add such a button's `data-testid` to `slowClickIgnoreSelectors` in `instrumentation-client.ts`.
 
 ### Sentry Is Off Locally
 The SDK is disabled whenever the environment is `development`: off-Vercel, where `NEXT_PUBLIC_VERCEL_ENV` is absent, and under `vercel dev`. This holds even with `NEXT_PUBLIC_SENTRY_DSN` in `.env.local`. The org is on Sentry's Free plan, so local events and replays would use up the same monthly quota as real traffic.

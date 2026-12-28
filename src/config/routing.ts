@@ -206,6 +206,12 @@ export const SPUR_CLEANUP = {
  * waypoints that land in water have to be moved onto a bridge before routing.
  * See `docs/technical/ISSUE_47_BASELINE.md`.
  */
+/**
+ * How long the river check may run before the create page explains the wait,
+ * in milliseconds. Cached lookups finish well inside this, so they show nothing.
+ */
+export const RIVER_CHECK_NOTICE_DELAY_MS = 3_000;
+
 export const RIVER_CROSSING = {
     /** Modes whose routing graph contains ferries, and so need the repair. */
     affectedModes: ["foot-walking", "cycling-regular"] as TransportMode[],
@@ -263,6 +269,18 @@ export const RIVER_CROSSING = {
     /** Padding around the shape when asking OSM for water and bridges. */
     dataPaddingMeters: 1500,
 
+    /**
+     * Used only when OSM water data could not be fetched: waypoints within
+     * this distance of a ferry-length edge are dropped before re-routing, so
+     * the router has to cross on a bridge instead.
+     *
+     * Ferries run mid-river and waypoints that snap onto one sit in the water
+     * beside it. On the London fixtures 100 m catches the in-water waypoints
+     * next to the ferry while dropping almost none on the embankments; 150 m
+     * starts taking land waypoints from the shape.
+     */
+    ferryFallbackRadiusMeters: 100,
+
     /** How many legs may be repaired in a single pass. */
     maxPostRouteRepairs: 8,
 
@@ -290,10 +308,40 @@ export const RIVER_CROSSING = {
     maxDataAreaSqKm: 60,
 
     /**
-     * Abort a single Overpass attempt after this long. Route generation waits
-     * at most `overpassAttempts` of these, so keep the two in step.
+     * Overpass instances to ask, in order of preference. Overridden by the
+     * `OVERPASS_URLS` (comma-separated) or `OVERPASS_URL` environment variable.
+     *
+     * The public overpass-api.de is often at capacity (ROUTISTA-7: 502s and
+     * timeouts), so the request path falls back to the others. Every entry
+     * must hold worldwide data: a regional instance answers outside its area
+     * with an empty result, which would be cached as "no water" for a month.
      */
-    overpassTimeoutMs: 15_000,
+    overpassEndpoints: [
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter",
+        "https://overpass.openstreetmap.fr/api/interpreter",
+    ],
+
+    /**
+     * Time budget for one Overpass attempt, shared by every endpoint raced in
+     * it. Route generation waits at most `overpassAttempts` of these, so keep
+     * the two in step.
+     *
+     * Public instances are slow under load: on 2026-11-19 the same Barcelona
+     * query took 8-40 s on overpass.openstreetmap.fr, and 15 s left every
+     * instance timing out (ROUTISTA "Overpass fetch failed"). The client tells
+     * the user why the wait is long (see `RIVER_CHECK_NOTICE_DELAY_MS`), and
+     * the directions route's `maxDuration` must stay above this.
+     */
+    overpassTimeoutMs: 35_000,
+
+    /**
+     * How long an endpoint gets to answer before the next one is asked too.
+     * An endpoint that fails outright hands over at once instead. The first
+     * usable answer wins and the others are cancelled. With three endpoints
+     * the last one starts at 6 s and still gets most of the budget.
+     */
+    overpassHedgeDelayMs: 3_000,
 
     /**
      * Attempts on the request path. One: a route must not wait on a retry
@@ -307,6 +355,15 @@ export const RIVER_CROSSING = {
      * this, every request during an outage pays the full timeout again.
      */
     overpassFailureMemoSeconds: 60,
+
+    /**
+     * Budget for the background retry after a request-path lookup fails, in
+     * milliseconds. The user already has their route (with the no-data
+     * fallback); this only fills the cache so the next route in that area
+     * gets the full repair. Public instances answered the slow queries in up to
+     * 40 s on 2026-11-19, so give them well over that.
+     */
+    overpassBackgroundTimeoutMs: 90_000,
 
     /** Entries kept in the per-process OSM cache before the oldest is dropped. */
     maxMemoryCacheEntries: 16,

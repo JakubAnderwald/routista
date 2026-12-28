@@ -14,6 +14,7 @@ This file maps concepts and features to their source of truth in the codebase. U
 | **Spur Cleanup** | `src/lib/routeCleanup.ts` | Splices out-and-back excursions out of a routed polyline — the branch into a side street that turns round and comes straight back. See `docs/technical/SPUR_CLEANUP.md`. |
 | **Water Geometry** | `src/lib/waterGeometry.ts` | Pure point-in-water and route-in-water queries over OSM water polygons. Used to tell a bridge crossing from a route travelling along a river (issue #47). |
 | **River Crossings** | `src/lib/riverCrossing.ts` | Moves waypoints out of water onto bridges, and pins crossings into legs that still travel on water. See `docs/technical/ISSUE_47_BASELINE.md`. |
+| **Route Progress Stream** | `src/lib/routeProgress.ts` | NDJSON progress protocol for `/api/radar/directions` (river-check stage) and the delayed "crosses a river" notice. |
 | **OSM Water Data** | `src/lib/overpassService.ts` | Fetches water polygons and bridges from Overpass, cached in Redis for 30 days. Only called when a route shows signs of using a ferry. |
 | **Main UI Flow** | `src/app/[locale]/create/CreateClient.tsx` | State machine for the "Create" wizard (Upload -> Area -> Mode -> Result). |
 | **Map Visualization** | `src/components/ResultMap.tsx` | Displays the generated route and original shape on Leaflet. |
@@ -27,7 +28,7 @@ This file maps concepts and features to their source of truth in the codebase. U
 | **SEO (canonical, hreflang, sitemap)** | `src/lib/seo.ts`, `src/i18n/pageMetadata.ts`, `src/app/sitemap.ts`, `src/app/robots.ts`, `src/config/site.ts` | Self-canonical + hreflang per page, localized titles, crawler files. See ARCHITECTURE.md "Internationalisation & SEO". |
 | **i18n Routing** | `src/i18n/routing.ts`, `middleware.ts` | `localePrefix: 'as-needed'`: English unprefixed, `/en/*` 308s to it, other locales prefixed. |
 | **Rate Limiting** | `src/lib/apiRateLimit.ts`, `src/lib/rateLimit.ts` | IP-based rate limiting (10 req/min) using Upstash Redis, applied inside the `/api/radar/*` route handlers. |
-| **Error Tracking** | `instrumentation-client.ts`, `sentry.*.config.ts`, `src/lib/sentryDataCollection.ts`, `src/app/global-error.tsx`, `tests/unit/sentryConfig.test.ts` | Sentry SDK for client/server/edge error capture. Disabled off-Vercel (`environment: development`) to keep local runs out of the Free-plan quota. The client config drops browser-extension noise (`ignoreErrors` / `denyUrls`, Sentry ROUTISTA-5). All three pin `dataCollection` to the SDK 10 defaults (no user info or client IP, IP and proxy names denied) instead of relying on SDK defaults. See ARCHITECTURE.md for what SDK 10 sends regardless. |
+| **Error Tracking** | `instrumentation-client.ts`, `sentry.*.config.ts`, `src/lib/sentryDataCollection.ts`, `src/app/global-error.tsx`, `tests/unit/sentryConfig.test.ts` | Sentry SDK for client/server/edge error capture. Disabled off-Vercel (`environment: development`) to keep local runs out of the Free-plan quota. The client config drops browser-extension noise (`ignoreErrors` / `denyUrls`, Sentry ROUTISTA-5). Replay skips the shape editor's Undo button in rage-click detection (`slowClickIgnoreSelectors`, ROUTISTA-B). All three pin `dataCollection` to the SDK 10 defaults (no user info or client IP, IP and proxy names denied) instead of relying on SDK defaults. All three set `attachStacktrace: false` so message issues are titled by their text, and `next.config.ts` keeps server code unminified (`turbopackMinify.server: false`) so server frames carry real function names. See ARCHITECTURE.md for what SDK 10 sends regardless. |
 | **Product Analytics** | `src/lib/analytics.ts`, `src/components/PostHogProvider.tsx` | PostHog analytics with typed events and automatic pageview tracking. |
 | **Testing Hooks** | `src/app/[locale]/create/CreateClient.tsx` | Contains hidden `data-testid` controls and `window.__routistaTestHelpers`. |
 | **Unit Tests** | `tests/unit/*.test.ts` | Pure function tests for `src/lib/` modules. Run with `npm test`. |
@@ -61,8 +62,9 @@ This file maps concepts and features to their source of truth in the codebase. U
 *   `routeCleanup.ts`: Out-and-back spur removal. Pure, no I/O.
 *   `waterGeometry.ts`: Water polygon queries. Pure, no I/O.
 *   `riverCrossing.ts`: Bridge selection and river crossing repair. Pure, no I/O.
-*   `overpassService.ts`: OSM water and bridge fetching, with Redis caching.
+*   `overpassService.ts`: OSM water and bridge fetching, with Redis caching and a hedged race across fallback Overpass instances (`queryWithFallback`).
 *   `redisClient.ts`: Shared Upstash Redis client. Returns null when unconfigured.
+*   `apiRequest.ts`: Request-body validation for the API routes: `readJsonObject`, `isCoordinateList`, `badRequest`. Malformed requests get a 400 and stay out of Sentry.
 *   `imageProcessingCore.ts`: **CRITICAL**. Platform-agnostic shape extraction algorithms (Otsu, boundary tracing).
 *   `imageProcessing.ts`: **CRITICAL**. Browser wrapper for image processing (uses Canvas API + core).
 *   `gpxGenerator.ts`: Utility for file export.
@@ -75,7 +77,7 @@ This file maps concepts and features to their source of truth in the codebase. U
 *   `middleware.ts`: i18n routing only. Upgrades next-intl's `/en/*` prefix-strip redirect to 308. Its matcher skips `/api`, `_next`, `_vercel`, the Sentry tunnel `/monitoring` (see `next.config.ts`), the generated icons and every path with a dot (`robots.txt`, `sitemap.xml`, static files, bot probes). Each middleware run bills Vercel Active CPU.
 *   `instrumentation-client.ts`: Client-side Sentry initialization. Must use this filename —
     Turbopack builds ignore the older `sentry.client.config.ts`.
-*   `instrumentation.ts`: Loads the server/edge Sentry config via `register()`.
+*   `src/instrumentation.ts` (in `src/`, not the root): Loads the server/edge Sentry config via `register()` and reports request errors via `onRequestError` (the SDK's `captureRequestError`, which flushes before the function is suspended). Next.js only picks it up next to the app dir (`src/app`); at the root it was left out of Vercel's server functions and server-side Sentry never started.
 *   `sentry.server.config.ts`: Server-side Sentry initialization.
 *   `sentry.edge.config.ts`: Edge runtime Sentry initialization.
 *   `next.config.ts`: Next.js config wrapped with Sentry (`withSentryConfig` from `@sentry/nextjs/config`).
@@ -112,23 +114,29 @@ This file maps concepts and features to their source of truth in the codebase. U
     *   `shareImageGenerator.test.ts`: Mobile detection, platform URL tests.
     *   `radarService.test.ts`: Coordinate hashing tests.
     *   `rateLimit.test.ts`: Rate limiting logic tests.
+    *   `apiRequest.test.ts`: `readJsonObject` (400 for malformed or non-object JSON), `isCoordinateList`, `badRequest`.
     *   `apiRateLimit.test.ts`: `withRateLimit` wrapper: headers on allowed requests, 429 + Sentry warning on blocked ones.
     *   `middleware.test.ts`: Middleware matcher (API, Sentry tunnel, dotted paths and static assets excluded), handler routing, and the 308 `/en` prefix strip.
-    *   `sentryConfig.test.ts`: The client/server/edge Sentry configs set `environment` from `NEXT_PUBLIC_VERCEL_ENV` and stay disabled locally (`development`) but enabled on preview and production. The client config drops browser-extension errors (ROUTISTA-5), checked through the SDK's real event filter. All three pass the shared `dataCollection` policy, which must list every category.
+    *   `instrumentation.test.ts`: `src/instrumentation.ts` stays in `src/` (no root copy), `register()` loads the server or edge config per runtime, and `onRequestError` is the SDK's `captureRequestError`.
+    *   `sentryConfig.test.ts`: The client/server/edge Sentry configs set `environment` from `NEXT_PUBLIC_VERCEL_ENV` and stay disabled locally (`development`) but enabled on preview and production. The client config drops browser-extension errors (ROUTISTA-5), checked through the SDK's real event filter. All three pass the shared `dataCollection` policy, which must list every category. All three turn off `attachStacktrace`.
+    *   `nextConfig.test.ts`: `next.config.ts` keeps server code unminified (`experimental.turbopackMinify.server: false`).
     *   `seo.test.ts`: Localized URLs, canonical/hreflang alternates, page metadata.
     *   `sitemap.test.ts`: Sitemap entries and robots rules.
     *   `routeGenerator.test.ts`: Route generation client tests.
+    *   `routeProgress.test.ts`: NDJSON stream parsing and delayed notice.
+    *   `radarFixtures.test.ts`: fixture replay matching (tolerates float noise between Node versions).
     *   `utils.test.ts`: Utility function tests.
     *   `analytics.test.ts`: Analytics service tests (tracking, localhost, timing).
     *   `fastGlobShim.test.ts`: The ESLint plugin resolves `fast-glob` to `shims/fast-glob`, and literal directories aren't expanded.
 *   `components/`: Component tests using React Testing Library.
     *   `ImageUpload.test.tsx`: File upload, drag-drop, preview tests.
     *   `ModeSelector.test.tsx`: Transport mode selection tests.
+    *   `ShapeEditor.test.tsx`: Undo, clear, adding points, save/cancel; Undo matches Replay's `slowClickIgnoreSelectors` (ROUTISTA-B).
     *   `ShareModal.test.tsx`: Social sharing modal tests.
     *   `StravaButton.test.tsx`: Manual export flow tests (GPX download + opens Strava import page).
 *   `api/`: API route tests.
-    *   `radar-autocomplete.test.ts`: Autocomplete endpoint tests.
-    *   `radar-directions.test.ts`: Directions endpoint tests.
+    *   `radar-autocomplete.test.ts`: Autocomplete endpoint: results, 400 for a bad query or body (not sent to Sentry), 500 + Sentry for Radar failures.
+    *   `radar-directions.test.ts`: Directions endpoint: results, 400 for a bad body or `coordinates` (not sent to Sentry), 500 + Sentry for Radar failures.
 *   `utils/nodeImageProcessing.ts`: Node.js wrapper for image processing (uses Sharp + core).
 *   `e2e/`: E2E test templates.
 

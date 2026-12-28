@@ -48,6 +48,18 @@ describe('/api/radar/autocomplete', () => {
         });
     }
 
+    it('is rate-limited in its own autocomplete bucket, apart from route generation', async () => {
+        mockGetRadarAutocomplete.mockResolvedValueOnce({ addresses: [] });
+
+        await POST(createRequest({ query: 'London' }));
+
+        expect(mockWithRateLimit).toHaveBeenCalledWith(
+            expect.any(Request),
+            expect.any(Function),
+            expect.objectContaining({ bucket: 'autocomplete', config: expect.objectContaining({ limit: 60 }) })
+        );
+    });
+
     describe('Success cases', () => {
         it('should return 200 with address suggestions', async () => {
             const mockAddresses = {
@@ -63,7 +75,7 @@ describe('/api/radar/autocomplete', () => {
 
             const response = await POST(request);
 
-            expect(mockWithRateLimit).toHaveBeenCalledWith(request, expect.any(Function));
+            expect(mockWithRateLimit).toHaveBeenCalledWith(request, expect.any(Function), expect.anything());
 
             expect(response.status).toBe(200);
             const data = await response.json();
@@ -102,6 +114,8 @@ describe('/api/radar/autocomplete', () => {
             const response = await POST(request);
 
             expect(response.status).toBe(400);
+            expect(mockGetRadarAutocomplete).not.toHaveBeenCalled();
+            expect(Sentry.captureException).not.toHaveBeenCalled();
             const data = await response.json();
             expect(data.error).toBe('Invalid query parameter');
         });
@@ -112,6 +126,8 @@ describe('/api/radar/autocomplete', () => {
             const response = await POST(request);
 
             expect(response.status).toBe(400);
+            expect(mockGetRadarAutocomplete).not.toHaveBeenCalled();
+            expect(Sentry.captureException).not.toHaveBeenCalled();
             const data = await response.json();
             expect(data.error).toBe('Invalid query parameter');
         });
@@ -122,6 +138,8 @@ describe('/api/radar/autocomplete', () => {
             const response = await POST(request);
 
             expect(response.status).toBe(400);
+            expect(mockGetRadarAutocomplete).not.toHaveBeenCalled();
+            expect(Sentry.captureException).not.toHaveBeenCalled();
             const data = await response.json();
             expect(data.error).toBe('Invalid query parameter');
         });
@@ -132,6 +150,8 @@ describe('/api/radar/autocomplete', () => {
             const response = await POST(request);
 
             expect(response.status).toBe(400);
+            expect(mockGetRadarAutocomplete).not.toHaveBeenCalled();
+            expect(Sentry.captureException).not.toHaveBeenCalled();
             const data = await response.json();
             expect(data.error).toBe('Invalid query parameter');
         });
@@ -142,6 +162,8 @@ describe('/api/radar/autocomplete', () => {
             const response = await POST(request);
 
             expect(response.status).toBe(400);
+            expect(mockGetRadarAutocomplete).not.toHaveBeenCalled();
+            expect(Sentry.captureException).not.toHaveBeenCalled();
             const data = await response.json();
             expect(data.error).toBe('Invalid query parameter');
         });
@@ -152,6 +174,8 @@ describe('/api/radar/autocomplete', () => {
             const response = await POST(request);
 
             expect(response.status).toBe(400);
+            expect(mockGetRadarAutocomplete).not.toHaveBeenCalled();
+            expect(Sentry.captureException).not.toHaveBeenCalled();
             const data = await response.json();
             expect(data.error).toBe('Invalid query parameter');
         });
@@ -200,20 +224,34 @@ describe('/api/radar/autocomplete', () => {
             );
         });
 
-        it('should return 500 when request body is invalid JSON', async () => {
-            const request = new NextRequest('http://localhost/api/radar/autocomplete', {
+    });
+
+    // Malformed requests are the client's mistake: 400, no Radar call, nothing in Sentry.
+    describe('Bad request bodies (400)', () => {
+        function rawRequest(body: string): NextRequest {
+            return new NextRequest('http://localhost/api/radar/autocomplete', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: 'not valid json',
+                headers: { 'Content-Type': 'application/json' },
+                body,
             });
+        }
 
-            const response = await POST(request);
+        it('should return 400 when the body is not valid JSON', async () => {
+            const response = await POST(rawRequest('not valid json'));
 
-            expect(response.status).toBe(500);
-            const data = await response.json();
-            expect(data.error).toBeDefined();
+            expect(response.status).toBe(400);
+            expect(await response.json()).toEqual({ error: 'Request body must be valid JSON' });
+            expect(mockGetRadarAutocomplete).not.toHaveBeenCalled();
+            expect(Sentry.captureException).not.toHaveBeenCalled();
+        });
+
+        it.each(['null', '[]', '"text"'])('should return 400 when the body is JSON %s', async (body) => {
+            const response = await POST(rawRequest(body));
+
+            expect(response.status).toBe(400);
+            expect(await response.json()).toEqual({ error: 'Request body must be a JSON object' });
+            expect(mockGetRadarAutocomplete).not.toHaveBeenCalled();
+            expect(Sentry.captureException).not.toHaveBeenCalled();
         });
     });
 

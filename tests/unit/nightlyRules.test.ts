@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { MARKER, mergeBlockers, openSentryIssues, ownerAnswers } from '../../scripts/nightly/rules.mjs';
+import { MARKER, mergeBlockers, openSentryIssues, ownerAnswers, rateLimitWaitMin } from '../../scripts/nightly/rules.mjs';
 
 const green = ['security', 'SonarCloud Code Analysis', 'Vercel'].map((name) => ({
     name, conclusion: 'SUCCESS', startedAt: '2026-12-28T03:00:00Z',
@@ -69,6 +69,31 @@ describe('mergeBlockers', () => {
         expect(mergeBlockers({
             ...nightly, statusCheckRollup: [{ ...rerun, conclusion: 'FAILURE' }, ...green],
         })).toHaveLength(1);
+    });
+});
+
+describe('rateLimitWaitMin', () => {
+    const limited = (waitTime?: string) => [
+        '{"type":"review_context","reviewType":"committed"}',
+        JSON.stringify({ type: 'error', errorType: 'rate_limit', message: 'Rate limit exceeded', metadata: { waitTime } }),
+        'Error: An unexpected error occurred.',
+    ].join('\n');
+
+    it.each([
+        ['21 minutes', 22],
+        ['1 minute', 2],
+        ['45 seconds', 2],
+        ['1 hour and 5 minutes', 66],
+        ['soon', 31],
+        [undefined, 31],
+    ])('reads a wait of %s as %i minutes', (waitTime, minutes) => {
+        expect(rateLimitWaitMin(limited(waitTime))).toBe(minutes);
+    });
+
+    it('returns null for anything but a rate limit', () => {
+        expect(rateLimitWaitMin('')).toBeNull();
+        expect(rateLimitWaitMin('null\n{"type":"error","errorType":"auth","message":"rate_limit"}')).toBeNull();
+        expect(rateLimitWaitMin('{"type":"finding","severity":"major","errorType":"rate_limit"}')).toBeNull();
     });
 });
 

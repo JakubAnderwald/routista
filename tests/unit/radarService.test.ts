@@ -505,6 +505,27 @@ describe('radarService', () => {
                 expect(mockRedisSet).not.toHaveBeenCalled();
             });
 
+            it.each([
+                ['times out', false],
+                ['succeeds', true],
+            ])('in an area too big to look up, caches only when the re-route %s', async (_label, succeeds) => {
+                vi.stubEnv('NEXT_PUBLIC_RADAR_LIVE_PK', 'test-api-key');
+                vi.stubEnv('KV_REST_API_URL', 'https://redis.example');
+                vi.stubEnv('KV_REST_API_TOKEN', 'token');
+                // The same zig-zag, 100 times larger.
+                const large: [number, number][] = [[51.0, -1.0], [51.1, -0.9], [51.0, -0.1], [51.1, 0.0]];
+                const leg = (a: number, b: number) => [[large[a][1], large[a][0]], [large[b][1], large[b][0]]];
+                mockFetch.mockResolvedValueOnce(radarResponse([leg(0, 1), leg(1, 2), leg(2, 3)]));
+                if (succeeds) mockFetch.mockResolvedValueOnce(radarResponse([leg(0, 3)]));
+                else mockFetch.mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'));
+
+                await getRadarRoute({ coordinates: large, mode: 'foot-walking' });
+
+                expect(mockGetWaterAndBridges).not.toHaveBeenCalled();
+                expect(mockFetch).toHaveBeenCalledTimes(2);
+                expect(mockRedisSet).toHaveBeenCalledTimes(succeeds ? 1 : 0);
+            });
+
             it('still caches when the lookup succeeded', async () => {
                 vi.stubEnv('NEXT_PUBLIC_RADAR_LIVE_PK', 'test-api-key');
                 vi.stubEnv('KV_REST_API_URL', 'https://redis.example');

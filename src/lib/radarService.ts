@@ -563,16 +563,21 @@ async function applyFerryFallback(
     routed: RoutedWaypoints;
     diagnostics?: RiverCrossingDiagnostics;
     /** False when the repair could not finish now but may on the next request. */
-    cacheable?: boolean;
+    cacheable: boolean;
 }> {
     const threshold = ROUTE_QUALITY.longEdgeThresholdMeters[mode];
     let best = { waypoints, routed, ferryMeters: ferryMetersOf(routed, threshold) };
     const original = best;
     let candidate: [number, number][] | null = reduced === waypoints ? null : reduced;
+    let cacheable = true;
 
     for (let pass = 0; candidate && pass < RIVER_CROSSING.maxRepairPasses; pass++) {
         const rerouted = await tryReroute(candidate, radarMode, apiKey);
-        if (!rerouted) break;
+        if (!rerouted) {
+            // Possibly a timeout, so the next request should get to try again.
+            cacheable = false;
+            break;
+        }
 
         const ferryMeters = ferryMetersOf(rerouted, threshold);
         if (ferryMeters >= best.ferryMeters || rerouted.distance > best.routed.distance) break;
@@ -591,7 +596,7 @@ async function applyFerryFallback(
         if (candidate !== null || reduced !== waypoints) {
             console.log(`[RadarService] Ferry fallback did not reduce ferry travel; keeping Radar's route`);
         }
-        return { waypoints, routed };
+        return { waypoints, routed, cacheable };
     }
 
     diagnostics.waypointsDropped = waypoints.length - best.waypoints.length;
@@ -599,7 +604,7 @@ async function applyFerryFallback(
         `[RadarService] Ferry fallback: dropped ${diagnostics.waypointsDropped} waypoint(s), ` +
         `${Math.round(best.ferryMeters)}m of ferry edges left`
     );
-    return { waypoints: best.waypoints, routed: best.routed, diagnostics };
+    return { waypoints: best.waypoints, routed: best.routed, diagnostics, cacheable };
 }
 
 /**
@@ -634,7 +639,7 @@ async function applyRiverRepair(
         const fallback = await applyFerryFallback(
             waypoints, routed, repair.waypoints, repair.diagnostics, mode, radarMode, apiKey
         );
-        return { ...fallback, cacheable: !repair.transient };
+        return { ...fallback, cacheable: fallback.cacheable && !repair.transient };
     }
 
     // Without the re-route, Radar's own route is still complete. It is not cached, so the

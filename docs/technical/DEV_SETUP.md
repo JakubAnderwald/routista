@@ -362,6 +362,11 @@ The current case is `braces` (GHSA-vfj7-8cjw-p6xm), which has no fixed version.
 Drop all of this once the plugin stops depending on `fast-glob`, or once `braces` ships a
 fix.
 
+**Overriding a package that is also a direct dependency.** Use `"$name"`, not a copied
+version range: `"sharp": "$sharp"`. With a literal range, bumping only the dependency makes
+npm fail with `EOVERRIDE` ("Override for sharp conflicts with direct dependency"), so
+Dependabot can't update it.
+
 ### TypeScript errors in IDE but build works
 
 ```bash

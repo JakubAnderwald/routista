@@ -65,7 +65,7 @@ This file maps concepts and features to their source of truth in the codebase. U
 *   `overpassService.ts`: OSM water and bridge fetching, with Redis caching and a hedged race across fallback Overpass instances (`queryWithFallback`).
 *   `redisClient.ts`: Shared Upstash Redis client. Returns null when unconfigured.
 *   `apiRequest.ts`: Request-body validation for the API routes: `readJsonObject`, `isCoordinateList`, `badRequest`. Malformed requests get a 400 and stay out of Sentry.
-*   `routeErrors.ts`: `NoRouteError` and the `code` the directions endpoint returns with a failure.
+*   `routeErrors.ts`: `NoRouteError`, the `code` the directions endpoint returns with a failure, and the client's `RouteRequestError`.
 *   `imageProcessingCore.ts`: **CRITICAL**. Platform-agnostic shape extraction algorithms (Otsu, boundary tracing).
 *   `imageProcessing.ts`: **CRITICAL**. Browser wrapper for image processing (uses Canvas API + core).
 *   `gpxGenerator.ts`: Utility for file export.
@@ -130,7 +130,9 @@ This file maps concepts and features to their source of truth in the codebase. U
     *   `utils.test.ts`: Utility function tests.
     *   `analytics.test.ts`: Analytics service tests (tracking, localhost, timing).
     *   `fastGlobShim.test.ts`: The ESLint plugin resolves `fast-glob` to `shims/fast-glob`, and literal directories aren't expanded.
+*   `integration/exampleImages.test.ts`: Every built-in example image yields a usable shape.
 *   `components/`: Component tests using React Testing Library.
+    *   `CreateClient.test.tsx`: The create wizard: both variants, error messages, image URL cleanup, GPX download.
     *   `ImageUpload.test.tsx`: File upload, drag-drop, preview tests.
     *   `ModeSelector.test.tsx`: Transport mode selection tests.
     *   `ShapeEditor.test.tsx`: Undo, clear, adding points, save/cancel; Undo matches Replay's `slowClickIgnoreSelectors` (ROUTISTA-B).
@@ -140,7 +142,7 @@ This file maps concepts and features to their source of truth in the codebase. U
     *   `radar-autocomplete.test.ts`: Autocomplete endpoint: results, 400 for a bad query or body (not sent to Sentry), 500 + Sentry for Radar failures.
     *   `radar-directions.test.ts`: Directions endpoint: results, 400 for a bad body or `coordinates` (not sent to Sentry), 500 + Sentry for Radar failures.
 *   `utils/nodeImageProcessing.ts`: Node.js wrapper for image processing (uses Sharp + core).
-*   `e2e/`: E2E test templates.
+*   `e2e/`: Playwright scripts run by hand against a deployment. See `docs/technical/AUTOMATED_TESTING.md`.
 
 ### Components (`src/components/`)
 *   `CreateClient.tsx`: **CRITICAL**. The main page logic. Has UI variant conditional rendering.

@@ -6,7 +6,8 @@ interface ExampleSelectorProps {
     onSelect: (filename: string) => void;
 }
 
-const EXAMPLES = [
+/** Built-in shapes offered on the upload step. `src` is a path under `public/`. */
+export const EXAMPLES = [
     { id: 'star', src: '/star.png', labelKey: 'star' },
     { id: 'heart', src: '/heart-v2.png', labelKey: 'heart' },
     { id: 'lightning', src: '/examples/lightning.png', labelKey: 'lightning' },

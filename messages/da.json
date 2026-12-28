@@ -120,14 +120,17 @@
             "titleCombined": "Vælg område & transport",
             "back": "Tilbage",
             "next": "Næste: Vælg transport",
-            "generate": "Generer rute",
-            "error": "Fejl ved generering af rute. Prøv venligst igen."
+            "generate": "Generer rute"
         },
         "mode": {
             "title": "Vælg transportmiddel",
             "back": "Tilbage",
-            "generate": "Generer rute",
-            "error": "Fejl ved generering af rute. Prøv venligst igen."
+            "generate": "Generer rute"
+        },
+        "errors": {
+            "noRoute": "Der blev ikke fundet en rute til denne form her. Prøv en enklere form, et andet transportmiddel eller et mindre område.",
+            "rateLimited": "For mange ruter på kort tid. Vent et minut, og prøv igen.",
+            "failed": "Fejl ved generering af rute. Prøv venligst igen."
         },
         "processing": {
             "title": "Regner på det...",
@@ -159,6 +162,7 @@
         "instruction": "Virker bedst med mørke former på lys baggrund (f.eks. sorte silhuetter, stregtegninger, logoer).",
         "button": "Vælg billede",
         "selected": "Billede valgt",
+        "previewAlt": "Forhåndsvisning af det valgte billede",
         "warning": "Flere små former registreret. Dette kan indikere skygger eller støj i stedet for din tilsigtede form. Brug knappen 'Rediger form' eller prøv et tydeligere billede."
     },
     "ShapeEditor": {
@@ -169,7 +173,8 @@
         "instructionContinue": "Klik for at tilføje punkt",
         "cancel": "Annuller",
         "save": "Gem form",
-        "minPointsError": "Du skal bruge mindst 3 punkter for at danne en form."
+        "minPointsError": "Du skal bruge mindst 3 punkter for at danne en form.",
+        "referenceAlt": "Dit billede som skabelon til tegningen"
     },
     "AreaSelector": {
         "transportMode": "Transportmiddel",

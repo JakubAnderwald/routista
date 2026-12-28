@@ -10,7 +10,7 @@ HERE="$ROOT/scripts/nightly"
 STATE="$ROOT/.nightly"
 REPO="JakubAnderwald/routista"
 SESSION_TIMEOUT_SEC="${NIGHTLY_TIMEOUT_SEC:-10800}"
-export PATH="$HOME/.local/share/claude-stable/bin:/opt/homebrew/opt/node@24/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="$HOME/.local/share/claude-stable/bin:$STATE/tools/node/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export DISABLE_AUTOUPDATER=1 GIT_TERMINAL_PROMPT=0 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
 
 log() { echo "[$(date '+%H:%M:%S')] $*" | tee -a "$LOG"; }

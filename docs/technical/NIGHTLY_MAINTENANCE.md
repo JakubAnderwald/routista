@@ -49,8 +49,7 @@ After a merge it tests production. If that fails twice, it runs `vercel rollback
 
 ## Setup
 
-1. `brew install node@24` (the version CI uses).
-2. Create `~/routista-secrets/nightly.env`, mode 600:
+1. Create `~/routista-secrets/nightly.env`, mode 600:
 
    | Variable | Purpose |
    |---|---|
@@ -59,5 +58,5 @@ After a merge it tests production. If that fails twice, it runs `vercel rollback
    | `VERCEL_AUTOMATION_BYPASS_SECRET` | Opens previews for the smoke test. Without it nothing is merged |
    | `SENTRY_WRITE_TOKEN` | Optional, `event:write`: marks fixed issues resolved |
 
-3. `scripts/nightly/install.sh`
-4. Try it with `scripts/nightly/nightly.sh --dry-run`, which changes nothing on GitHub or in production.
+2. `scripts/nightly/install.sh`. Run it again to update its Node 24, Playwright or schedule.
+3. Try it with `scripts/nightly/nightly.sh --dry-run`, which changes nothing on GitHub or in production.

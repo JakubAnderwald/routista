@@ -9,7 +9,22 @@ REPO="JakubAnderwald/routista"
 CLONE="$HOME/code/routista-nightly"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 SOURCE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-export PATH="/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:$PATH"
+export PATH="$CLONE/.nightly/tools/node/bin:/opt/homebrew/bin:$PATH"
+
+# The official build, which brings its own libraries. Homebrew's Node shares some with other
+# packages and stops working whenever one of those is upgraded.
+install_node() {
+  local tools="$1" base="https://nodejs.org/dist/latest-v24.x" tmp file
+  tmp="$(mktemp -d)"
+  curl -fsS "$base/SHASUMS256.txt" -o "$tmp/SHASUMS256.txt"
+  file="$(awk '/-darwin-arm64\.tar\.gz$/ {print $2}' "$tmp/SHASUMS256.txt")"
+  curl -fsS "$base/$file" -o "$tmp/$file"
+  (cd "$tmp" && grep " $file\$" SHASUMS256.txt | shasum -a 256 -c -)
+  mkdir -p "$tools/node.new"
+  tar -xzf "$tmp/$file" -C "$tools/node.new" --strip-components 1
+  rm -rf "$tools/node" "$tmp"
+  mv "$tools/node.new" "$tools/node"
+}
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 if [[ "${1:-}" == "--uninstall" ]]; then
@@ -18,7 +33,6 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   exit 0
 fi
 
-[[ "$(node -v)" == v24.* ]] || { echo "Node 24 is missing: brew install node@24"; exit 1; }
 [[ -f "$HOME/routista-secrets/nightly.env" ]] || { echo "Create ~/routista-secrets/nightly.env first (docs/technical/NIGHTLY_MAINTENANCE.md)"; exit 1; }
 
 if [[ ! -d "$CLONE" ]]; then
@@ -34,6 +48,8 @@ mkdir -p "$CLONE/.vercel"
 cp "$MAIN_CHECKOUT/.vercel/project.json" "$CLONE/.vercel/project.json"
 
 mkdir -p "$CLONE/.nightly/tools"
+install_node "$CLONE/.nightly/tools"
+[[ "$(node -v)" == v24.* ]] || { echo "Node 24 did not install"; exit 1; }
 (cd "$CLONE/.nightly/tools" && { [[ -f package.json ]] || npm init -y > /dev/null; } && npm i --silent playwright && npx playwright install chromium)
 
 gh label create needs-guidance -R "$REPO" --color d93f0b --description "The nightly job needs a decision" --force

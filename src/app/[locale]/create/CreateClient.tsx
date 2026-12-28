@@ -24,7 +24,8 @@ import type { ResultMapRef } from "@/components/ResultMap";
 // Dynamic imports for Map components to avoid SSR issues
 const AreaSelector = dynamic(() => import("@/components/AreaSelector").then(mod => mod.AreaSelector), {
     ssr: false,
-    loading: () => <div className="w-full h-full bg-gray-100 animate-pulse" />
+    // Phones: the parent has no fixed height, so reserve the map's height here
+    loading: () => <div className="w-full h-[max(16rem,40vh)] md:h-full bg-gray-100 animate-pulse" />
 });
 
 // Let's create a wrapper for the Result Map to handle GeoJSON

@@ -18,21 +18,21 @@ const nightly = {
     reviewDecision: '',
     unresolvedThreads: 0,
     changedFiles: 1,
-    files: [{ path: 'src/lib/geoUtils.ts' }],
+    files: [{ filename: 'src/lib/geoUtils.ts' }],
     statusCheckRollup: green as Record<string, string>[],
 };
 const dependabot = {
     ...nightly,
     author: { login: 'app/dependabot', is_bot: true },
     headRefName: 'dependabot/npm_and_yarn/semver-7.8.6',
-    files: [{ path: 'package-lock.json' }],
+    files: [{ filename: 'package-lock.json' }],
 };
 
 describe('mergeBlockers', () => {
     it('allows a green nightly PR and a green Dependabot PR', () => {
         expect(mergeBlockers(nightly)).toEqual([]);
         expect(mergeBlockers(dependabot)).toEqual([]);
-        expect(mergeBlockers({ ...dependabot, files: [{ path: '.github/workflows/security.yml' }] })).toEqual([]);
+        expect(mergeBlockers({ ...dependabot, files: [{ filename: '.github/workflows/security.yml' }] })).toEqual([]);
     });
 
     it.each([
@@ -47,8 +47,10 @@ describe('mergeBlockers', () => {
         ['requested changes', { reviewDecision: 'CHANGES_REQUESTED' }],
         ['an open review thread', { unresolvedThreads: 1 }],
         ['a truncated file list', { changedFiles: 140 }],
-        ['its own scripts', { files: [{ path: 'scripts/nightly/merge.mjs' }] }],
-        ['the CI workflow', { files: [{ path: '.github/workflows/security.yml' }] }],
+        ['its own scripts', { files: [{ filename: 'scripts/nightly/merge.mjs' }] }],
+        ['its own scripts in other case', { files: [{ filename: 'Scripts/Nightly/merge.mjs' }] }],
+        ['a protected file moved away', { files: [{ filename: 'old/merge.mjs', previous_filename: 'scripts/nightly/merge.mjs' }] }],
+        ['the CI workflow', { files: [{ filename: '.github/workflows/security.yml' }] }],
         ['a failed check', { statusCheckRollup: [...green.slice(1), { ...green[0], conclusion: 'FAILURE' }] }],
         ['a missing check', { statusCheckRollup: green.slice(1) }],
         ['a running check', { statusCheckRollup: [...green.slice(1), { ...green[0], conclusion: '' }] }],
@@ -57,7 +59,7 @@ describe('mergeBlockers', () => {
     });
 
     it('refuses a Dependabot PR that changes source files', () => {
-        expect(mergeBlockers({ ...dependabot, files: [{ path: 'src/lib/geoUtils.ts' }] })).toHaveLength(1);
+        expect(mergeBlockers({ ...dependabot, files: [{ filename: 'src/lib/geoUtils.ts' }] })).toHaveLength(1);
     });
 
     it('goes by the newest run of a check', () => {

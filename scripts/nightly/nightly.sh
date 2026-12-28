@@ -83,16 +83,19 @@ main() {
   fi
 
   export NIGHTLY_DRY_RUN="$DRY_RUN"
+  # A merge with its production check and rollback can take almost an hour.
+  NIGHTLY_MERGE_CUTOFF="$(($(date +%s) + SESSION_TIMEOUT_SEC - 3600))"
+  export NIGHTLY_MERGE_CUTOFF
   local deny=(
     "Bash(gh pr merge:*)" "Bash(gh secret:*)" "Bash(gh repo:*)" "Bash(gh auth:*)"
     "Bash(git push origin main:*)" "Bash(git push origin HEAD:main:*)" "Bash(git push --force:*)" "Bash(git push -f:*)"
     "Bash(vercel:*)" "Read(~/routista-secrets/**)" "Read(~/drafto-secrets/**)"
   )
-  [[ "$DRY_RUN" == 1 ]] && deny+=("Bash(git push:*)" "Bash(gh pr create:*)" "Bash(gh pr comment:*)" "Bash(gh pr edit:*)"
+  [[ "$DRY_RUN" == 1 ]] && deny+=("Bash(git push:*)" "Bash(gh api:*)" "Bash(gh pr create:*)" "Bash(gh pr comment:*)" "Bash(gh pr edit:*)"
     "Bash(gh pr close:*)" "Bash(gh issue create:*)" "Bash(gh issue comment:*)" "Bash(gh issue edit:*)" "Bash(gh issue close:*)")
   local denied; denied="$(IFS=,; echo "${deny[*]}")"
   { echo "Mode: $([[ "$DRY_RUN" == 1 ]] && echo "DRY RUN. Analyse and plan fixes, but push, merge and post nothing." || echo REAL)"
-    echo "Now: $(date '+%A %F %H:%M'). Finish by $(date -r "$(($(date +%s) + SESSION_TIMEOUT_SEC - 900))" '+%H:%M')."
+    echo "Now: $(date '+%A %F %H:%M'). Finish by $(date -r "$(($(date +%s) + SESSION_TIMEOUT_SEC - 900))" '+%H:%M'). Last merge can start at $(date -r "$NIGHTLY_MERGE_CUTOFF" '+%H:%M')."
     echo; cat "$HERE/prompt.md"
   } | limited "$SESSION_TIMEOUT_SEC" claude -p --permission-mode auto --no-chrome --strict-mcp-config \
       --allowedTools "Bash(node scripts/nightly/merge.mjs:*),Bash(node scripts/nightly/sentry-done.mjs:*),Edit(.nightly/report.md)" \

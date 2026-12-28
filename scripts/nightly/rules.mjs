@@ -9,7 +9,7 @@ export const REQUIRED_CHECKS = ['security', 'SonarCloud Code Analysis', 'Vercel'
 export const MAX_MERGES_PER_NIGHT = 6;
 
 /** The job must not loosen its own rules, so changes here always wait for a person. */
-const PROTECTED = ['scripts/nightly/', '.agent/', '.claude/', '.github/', 'CLAUDE.md'];
+const PROTECTED = ['scripts/nightly/', '.agent/', '.claude/', '.github/', 'claude.md'];
 const DEPENDABOT_FILES = /^(package\.json|package-lock\.json|\.github\/workflows\/[^/]+\.ya?ml)$/;
 
 export function isDependabot(pr) {
@@ -40,7 +40,8 @@ function latestChecks(checks) {
 
 /**
  * Why a PR may not be merged unattended. Empty means the static checks allow it.
- * `pr` is `gh pr view --json` output, plus `unresolvedThreads` (a number).
+ * `pr` is `gh pr view --json` output, plus `files` from the REST API (which knows the
+ * old names of renamed files) and `unresolvedThreads` (a number).
  */
 export function mergeBlockers(pr) {
     const blockers = [];
@@ -54,10 +55,10 @@ export function mergeBlockers(pr) {
     if (pr.reviewDecision === 'CHANGES_REQUESTED') blockers.push('changes requested');
     if (pr.unresolvedThreads !== 0) blockers.push(`${pr.unresolvedThreads} unresolved review thread(s)`);
 
-    const paths = pr.files.map((f) => f.path);
-    // `gh` returns at most 100 files, so a longer list cannot be checked in full.
-    if (paths.length === 0 || pr.changedFiles !== paths.length) blockers.push('file list is incomplete');
-    const refused = paths.filter((p) => (dependabot ? !DEPENDABOT_FILES.test(p) : PROTECTED.some((x) => p.startsWith(x))));
+    if (pr.files.length === 0 || pr.changedFiles !== pr.files.length) blockers.push('file list is incomplete');
+    // A rename counts under both names, so a protected file cannot be moved away.
+    const paths = pr.files.flatMap((f) => (f.previous_filename ? [f.filename, f.previous_filename] : [f.filename]));
+    const refused = paths.filter((p) => (dependabot ? !DEPENDABOT_FILES.test(p) : PROTECTED.some((x) => p.toLowerCase().startsWith(x))));
     if (refused.length > 0) blockers.push(`touches ${refused.join(', ')}`);
 
     const checks = latestChecks(pr.statusCheckRollup);

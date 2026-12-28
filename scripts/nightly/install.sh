@@ -26,8 +26,8 @@ install_node() {
   mv "$tools/node.new" "$tools/node"
 }
 
-launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 if [[ "${1:-}" == "--uninstall" ]]; then
+  launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
   rm -f "$PLIST"
   echo "Schedule removed. $CLONE is still there."
   exit 0
@@ -45,7 +45,7 @@ fi
 # Links the clone to the Vercel project, which `vercel rollback` needs.
 MAIN_CHECKOUT="$(dirname "$(git -C "$SOURCE" rev-parse --path-format=absolute --git-common-dir)")"
 mkdir -p "$CLONE/.vercel"
-cp "$MAIN_CHECKOUT/.vercel/project.json" "$CLONE/.vercel/project.json"
+[[ "$MAIN_CHECKOUT" == "$CLONE" ]] || cp "$MAIN_CHECKOUT/.vercel/project.json" "$CLONE/.vercel/project.json"
 
 mkdir -p "$CLONE/.nightly/tools"
 install_node "$CLONE/.nightly/tools"
@@ -55,6 +55,9 @@ install_node "$CLONE/.nightly/tools"
 gh label create needs-guidance -R "$REPO" --color d93f0b --description "The nightly job needs a decision" --force
 gh label create nightly-hold -R "$REPO" --color ededed --description "The nightly job rechecks this once a week" --force
 
+# Last, so a failure above leaves an existing schedule running.
+mkdir -p "$(dirname "$PLIST")"
 sed "s|__CLONE__|$CLONE|g" "$SOURCE/scripts/nightly/eu.routista.nightly.plist" > "$PLIST"
+launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 echo "Installed. Runs daily at 03:00 from $CLONE"

@@ -4,14 +4,15 @@
 // commit it checked, tests production and rolls back when that fails.
 // Exit codes: 0 merged (or would merge), 2 refused, 3 production failed after the merge.
 
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ROOT, gh, readJson, run, secrets, sleep, writeJson } from './lib.mjs';
+import { ROOT, STATE_DIR, gh, readJson, run, secrets, sleep, writeJson } from './lib.mjs';
 import { MAX_MERGES_PER_NIGHT, REPO, isDependabot, mergeBlockers } from './rules.mjs';
 
 const PRODUCTION = 'https://www.routista.eu';
 const FIELDS = 'number,title,author,headRefName,headRefOid,isCrossRepository,state,isDraft,baseRefName,'
-    + 'mergeable,labels,reviewDecision,changedFiles,files,statusCheckRollup';
+    + 'mergeable,labels,reviewDecision,changedFiles,statusCheckRollup';
 
 const number = Number(process.argv[2]);
 const dryRun = process.argv.includes('--dry-run') || process.env.NIGHTLY_DRY_RUN === '1';
@@ -29,13 +30,14 @@ async function readPr() {
     const [owner, name] = REPO.split('/');
     const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
         pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{isResolved}}}}}`;
-    const [pr, threads] = await Promise.all([
+    const [pr, files, threads] = await Promise.all([
         gh('pr', 'view', String(number), '-R', REPO, '--json', FIELDS),
+        gh('api', `repos/${REPO}/pulls/${number}/files?per_page=100`),
         gh('api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${number}`),
     ]);
     const { totalCount, nodes } = threads.data.repository.pullRequest.reviewThreads;
     // Threads beyond the first page were not read, so they count as unresolved.
-    return { ...pr, unresolvedThreads: nodes.filter((n) => !n.isResolved).length + (totalCount - nodes.length) };
+    return { ...pr, files, unresolvedThreads: nodes.filter((n) => !n.isResolved).length + (totalCount - nodes.length) };
 }
 
 /** Address of a commit's finished deployment, or null while there is none. */
@@ -81,6 +83,44 @@ async function review(sha) {
     }
 }
 
+/** One merge at a time: two would overwrite run.json and could roll back each other. */
+function lock() {
+    const dir = join(STATE_DIR, 'merge.lock');
+    const pidFile = join(dir, 'pid');
+    try {
+        mkdirSync(dir);
+    } catch {
+        let running = false;
+        try {
+            process.kill(Number(readFileSync(pidFile, 'utf8')), 0);
+            running = true;
+        } catch {
+            // Left behind by a run that was killed.
+        }
+        if (running) refuse(['another merge is running, wait for it to finish']);
+    }
+    writeFileSync(pidFile, String(process.pid));
+    process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
+}
+
+/** The merge commit, or null when GitHub did not merge. */
+async function mergeNow(sha) {
+    try {
+        const merged = await gh('api', '--method', 'PUT', `repos/${REPO}/pulls/${number}/merge`,
+            '-f', 'merge_method=squash', '-f', `sha=${sha}`);
+        return merged.sha;
+    } catch (error) {
+        // The answer can get lost after GitHub merged, and then production still needs its check.
+        console.error(error.message);
+        await sleep(5);
+        const now = await gh('pr', 'view', String(number), '-R', REPO, '--json', 'state,mergeCommit');
+        return now.state === 'MERGED' ? now.mergeCommit.oid : null;
+    }
+}
+
+// The session's time limit would kill a merge before its production check or rollback.
+if (Date.now() / 1000 > Number(process.env.NIGHTLY_MERGE_CUTOFF ?? Infinity)) refuse(['too late to start a merge tonight']);
+lock();
 const night = readJson('run.json', { merges: [], stopped: null });
 if (night.stopped) refuse([`merging is stopped for tonight: ${night.stopped}`]);
 if (night.merges.length >= MAX_MERGES_PER_NIGHT) refuse([`already merged ${MAX_MERGES_PER_NIGHT} PRs tonight`]);
@@ -115,11 +155,10 @@ if (dryRun) {
     process.exit(0);
 }
 
-const merged = await gh('api', '--method', 'PUT', `repos/${REPO}/pulls/${number}/merge`,
-    '-f', 'merge_method=squash', '-f', `sha=${sha}`);
-if (merged.merged !== true) refuse([`GitHub did not merge it: ${merged.message}`]);
+const commit = await mergeNow(sha);
+if (!commit) refuse(['GitHub did not merge it']);
 // Written before the checks below, so a crash cannot lose track of the merge.
-night.merges.push({ number, title: pr.title, commit: merged.sha, at: new Date().toISOString() });
+night.merges.push({ number, title: pr.title, commit, at: new Date().toISOString() });
 night.stopped = `checks after merging #${number} did not finish`;
 writeJson('run.json', night);
 
@@ -128,7 +167,7 @@ try {
     let live = null;
     for (let i = 0; i < 40 && !live; i++) {
         await sleep(15);
-        live = await deploymentUrl(merged.sha, 'Production');
+        live = await deploymentUrl(commit, 'Production');
     }
     if (!live) problem = 'the production deployment did not finish in 10 minutes';
     else {
@@ -142,7 +181,7 @@ try {
 if (!problem) {
     night.stopped = null;
     writeJson('run.json', night);
-    console.log(`MERGED #${number} as ${merged.sha.slice(0, 7)}, production checked`);
+    console.log(`MERGED #${number} as ${commit}, production checked`);
     process.exit(0);
 }
 

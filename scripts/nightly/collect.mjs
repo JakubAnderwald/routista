@@ -38,7 +38,7 @@ function trimEvent(event) {
 }
 
 async function sentryIssues() {
-    const query = `query=is:unresolved&project=${SENTRY_PROJECT}&environment=production&statsPeriod=30d&limit=50`;
+    const query = `query=is:unresolved&project=${SENTRY_PROJECT}&environment=production&statsPeriod=30d&limit=100`;
     const issues = await Promise.all((await sentry(`/issues/?${query}`)).map(async (issue) => {
         const [latest, recent] = await Promise.all([
             sentry(`/issues/${issue.id}/events/latest/?environment=production`),
@@ -65,7 +65,8 @@ async function sentryIssues() {
     const contains = new Map(await Promise.all(issues.map(async ({ shortId, release }) => {
         const commit = handled[shortId]?.commit;
         if (!commit || !release) return [shortId, false];
-        return [shortId, (await run('git', ['merge-base', '--is-ancestor', commit, release])).code === 0];
+        // 1 means "does not contain it". Any other failure is unknown, and then the issue comes back.
+        return [shortId, (await run('git', ['merge-base', '--is-ancestor', commit, release])).code !== 1];
     })));
     return issues.filter((issue) => openSentryIssues([issue], handled, () => contains.get(issue.shortId)).length > 0);
 }

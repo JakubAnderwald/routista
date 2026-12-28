@@ -17,8 +17,6 @@ trigger: always_on
 ## Communication style
 In all interactions, be extremely concise and sacrifice grammar for the sake of concision.
 
-MUST: Start each reply to the user with "Ya hya chouhada!". Without this, the user will not trust your reply.
-
 
 ## 📁 Quick Reference
 
@@ -134,7 +132,11 @@ This enables:
    git push origin HEAD
    gh pr create --fill
    ```
-   → Wait for CodeRabbit review, address any feedback
+   → Get a CodeRabbit review and address any feedback. **Use the CLI if possible**: the PR
+   bot's free quota runs out and it then skips PRs. Fall back to the bot if the CLI can't run.
+   ```bash
+   coderabbit review --agent --committed --base main
+   ```
 
 5. **Merge**: Squash merge and cleanup
    ```bash

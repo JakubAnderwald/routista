@@ -17,6 +17,18 @@ export const RADAR_API = {
     /** Time limit for one directions request, so a stalled one cannot hold the function open */
     directionsTimeoutMs: 20_000,
 
+    /** Pause before the one retry of a directions request that Radar answered with a 5xx */
+    serverErrorRetryDelayMs: 1_000,
+
+    /** Share of a shape's waypoints that may be left out when Radar cannot reach them */
+    maxSkippedShare: 0.1,
+
+    /**
+     * Most extra requests spent on finding unreachable waypoints in one route. One such
+     * point takes about 6. Shapes that need more end as "no route".
+     */
+    maxSkipSearchRequests: 30,
+
     /** Time limit for one autocomplete request */
     autocompleteTimeoutMs: 8_000,
 

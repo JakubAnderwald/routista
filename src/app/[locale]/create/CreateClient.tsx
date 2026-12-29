@@ -463,6 +463,12 @@ export default function CreateClient() {
                                 </div>
                             )}
 
+                            {routeData?.features[0]?.properties?.skippedWaypoints > 0 && (
+                                <p data-testid="route-simplified-notice" className="mb-4 p-3 text-sm bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg text-amber-800 dark:text-amber-200">
+                                    {t('result.simplified')}
+                                </p>
+                            )}
+
                             <div className="h-[max(16rem,40vh)] md:h-auto md:flex-1 md:min-h-0 bg-gray-100 dark:bg-gray-950 rounded-xl overflow-hidden border border-gray-200 dark:border-gray-800">
                                 {routeData && <ResultMap ref={resultMapRef} center={center} zoom={13} routeData={routeData} />}
                             </div>

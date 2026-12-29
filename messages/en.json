@@ -139,6 +139,7 @@
         },
         "result": {
             "title": "Your Route",
+            "simplified": "We couldn't reach part of your shape here, so the route is simplified there.",
             "stats": {
                 "length": "Route Length",
                 "accuracy": "Shape Accuracy"

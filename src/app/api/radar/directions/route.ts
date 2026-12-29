@@ -8,9 +8,10 @@ import { NoRouteError, type RouteErrorCode } from "@/lib/routeErrors";
 import { encodeRouteStreamMessage, ROUTE_STREAM_CONTENT_TYPE } from "@/lib/routeProgress";
 
 // No `maxDuration` here on purpose: the platform default (300 s on Fluid compute) covers the
-// typical worst case of a 35 s river check plus up to five chunked Radar passes (~125 s). It is
-// not a hard bound: each Radar request may take up to its own 20 s timeout. A lower limit would cut the
-// NDJSON stream off before its result or error line.
+// typical worst case of a 35 s river check plus up to five chunked Radar passes (~125 s), and up
+// to 30 short searches for unreachable points (~15 s). It is not a hard bound: each Radar request
+// may take up to its own 20 s timeout. A lower limit would cut the NDJSON stream off before its
+// result or error line.
 
 /** Generates a Radar route for the posted `{ coordinates, mode }`, rate-limited per IP. */
 export async function POST(request: NextRequest) {

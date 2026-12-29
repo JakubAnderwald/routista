@@ -139,6 +139,7 @@
         },
         "result": {
             "title": "Din rute",
+            "simplified": "En del af din form kan ikke nås her, så ruten er forenklet der.",
             "stats": {
                 "length": "Rutelængde",
                 "accuracy": "Formnøjagtighed"

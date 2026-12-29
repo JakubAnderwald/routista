@@ -153,6 +153,20 @@ describe('CreateClient', () => {
         expect(mocks.track).toHaveBeenCalledWith('generation_result', expect.objectContaining({ status: 'error' }));
     });
 
+    it.each([
+        ['says so when part of the shape was left out', { skippedWaypoints: 2 }, 1],
+        ['says nothing about it for a complete route', {}, 0],
+    ])('%s', async (_label, properties, notices) => {
+        mocks.generateRoute.mockResolvedValue({ ...ROUTE, features: [{ ...ROUTE.features[0], properties }] });
+        render(<CreateClient />);
+
+        await toAreaStep();
+        click('area-generate-button');
+
+        await screen.findByTestId('result-map');
+        expect(screen.queryAllByText('result.simplified')).toHaveLength(notices);
+    });
+
     it('explains a river check only while it is still running after the delay', async () => {
         let finish!: (route: FeatureCollection) => void;
         mocks.generateRoute.mockImplementation((_options, onProgress) => {

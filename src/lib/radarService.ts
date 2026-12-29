@@ -285,18 +285,38 @@ async function routeWaypoints(
     };
 
     // Where a closed shape ends. It moves along with the start, so the route stays a loop.
+    const lastWaypoint = waypoints[waypoints.length - 1];
     let loopEnd: [number, number] | null =
-        calculateDistance(waypoints[0], waypoints[waypoints.length - 1]) < GEO.closedLoopThresholdMeters
-            ? waypoints[waypoints.length - 1]
-            : null;
+        calculateDistance(waypoints[0], lastWaypoint) < GEO.closedLoopThresholdMeters ? lastWaypoint : null;
 
     /** Drops the first point, and closes a loop at the new first one. */
     const startFromNext = ([, ...points]: [number, number][]) => {
         if (loopEnd) {
-            if (points[points.length - 1] === loopEnd) points[points.length - 1] = points[0];
+            if (points.at(-1) === loopEnd) points[points.length - 1] = points[0];
             loopEnd = points[0];
         }
         return points;
+    };
+
+    /**
+     * Halves points that have no route together until the longest routable start of them is known.
+     * Returns its route and last index, or null when not even the first leg has one.
+     */
+    const longestStretch = async (points: [number, number][]) => {
+        let best: { end: number; route: RadarRoute } | null = null;
+        let end = 0;
+        let blocked = points.length - 1;
+        while (blocked - end > 1) {
+            const middle = Math.floor((end + blocked) / 2);
+            const route = await search(points.slice(0, middle + 1));
+            if (route) {
+                end = middle;
+                best = { end, route };
+            } else {
+                blocked = middle;
+            }
+        }
+        return best;
     };
 
     /**
@@ -308,25 +328,11 @@ async function routeWaypoints(
         let route = await findRoute(rest);
 
         while (!route) {
-            // Halve the range until the longest stretch that still has a route is known.
-            let reachable = 0;
-            let blocked = rest.length - 1;
-            let stretch: RadarRoute | null = null;
-            while (blocked - reachable > 1) {
-                const middle = Math.floor((reachable + blocked) / 2);
-                const found = await search(rest.slice(0, middle + 1));
-                if (found) {
-                    reachable = middle;
-                    stretch = found;
-                } else {
-                    blocked = middle;
-                }
-            }
-
+            const stretch = await longestStretch(rest);
             let nextLeg: RadarRoute | null = null;
             if (stretch) {
-                append(rest.slice(0, reachable + 1), stretch);
-                rest = rest.slice(reachable);
+                append(rest.slice(0, stretch.end + 1), stretch.route);
+                rest = rest.slice(stretch.end);
                 // The stretch as a whole can fail where this leg alone works; then skip nothing.
                 nextLeg = await search(rest.slice(0, 2));
             }

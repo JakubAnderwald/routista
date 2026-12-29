@@ -138,10 +138,14 @@ See `docs/technical/ISSUE_47_BASELINE.md`.
   An unknown mode string still falls back to driving. Bots and scanners send these constantly; as `500`s they
   would fill Sentry with errors that are not ours.
 - Only failures past validation go to Sentry, with the endpoint as context. The body carries a
-  `code` (`src/lib/routeErrors.ts`): `no-route` (`422`) when Radar has no route for part of the
+  `code` (`src/lib/routeErrors.ts`): `no-route` (`422`) when Radar has no route for too much of the
   shape, `failed` (`500`) for anything else. Radar's own error text is logged, never returned.
-- A chunk without a route fails the request. It used to be skipped, which joined its neighbours
-  with a straight line and cached that as a route.
+- Up to 10% of a shape's waypoints (`RADAR_API.maxSkippedShare`) may be left out when Radar cannot
+  reach them. The gap is routed, never joined with a straight line. The route then carries
+  `properties.skippedWaypoints` and the create page says that part of the shape is simplified.
+  Finding the points costs about 6 extra Radar requests each, at most 30 per route
+  (`maxSkipSearchRequests`); beyond either limit the answer is `no-route`.
+- A chunk Radar answers with a `5xx` is tried once more after 1 s (`serverErrorRetryDelayMs`).
 - Each Radar request has a time limit (`RADAR_API.directionsTimeoutMs`).
 - Rate limiting runs first, so malformed requests still count toward the per-IP limit.
 

@@ -139,6 +139,7 @@
         },
         "result": {
             "title": "Twoja trasa",
+            "simplified": "Do części Twojego kształtu nie da się tu dotrzeć, więc trasa jest w tym miejscu uproszczona.",
             "stats": {
                 "length": "Długość trasy",
                 "accuracy": "Dokładność kształtu"

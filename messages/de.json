@@ -139,6 +139,7 @@
         },
         "result": {
             "title": "Deine Route",
+            "simplified": "Ein Teil deiner Form ist hier nicht erreichbar. Die Route ist dort vereinfacht.",
             "stats": {
                 "length": "Länge",
                 "accuracy": "Genauigkeit"

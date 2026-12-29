@@ -20,7 +20,7 @@ import {
     MODE_TO_RADAR,
     TransportMode
 } from "@/config";
-import { RADAR_API, CACHE, RIVER_CROSSING, ROUTE_QUALITY } from "@/config";
+import { RADAR_API, CACHE, GEO, RIVER_CROSSING, ROUTE_QUALITY } from "@/config";
 
 export interface RouteGenerationOptions {
     coordinates: [number, number][];
@@ -139,9 +139,14 @@ export function chunkWaypoints(waypoints: number[][]): { start: number; points: 
 
 /** One routing pass: the stitched route plus the per-leg detail behind it. */
 interface RoutedWaypoints {
+    /** The waypoints the route visits: the requested ones without the skipped ones. */
+    waypoints: [number, number][];
+    /** How many requested waypoints were left out because Radar could not reach them. */
+    skipped: number;
     features: Feature[];
     /** Stitched geometry as GeoJSON `[lng, lat]`. */
     coordinates: number[][];
+    /** Per-leg detail; `index` counts in `waypoints`. */
     legs: RouteLegSummary[];
     /** Routed geometry per leg as `[lat, lng]`, keyed by leg start index. */
     legPaths: Map<number, [number, number][]>;
@@ -149,92 +154,213 @@ interface RoutedWaypoints {
     duration: number;
 }
 
+/** How Radar words a 400 for points it cannot connect. Both were seen in production. */
+const NO_ROUTE_ANSWER = /route not found|could not route between/i;
+
+/** The parts of a Radar directions route this service reads. */
+interface RadarRoute {
+    distance?: { value?: number };
+    duration?: { value?: number };
+    geometry: { type: "LineString"; coordinates: number[][] };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    legs?: any[];
+}
+
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * Asks Radar for one route through the given points.
+ *
+ * A 5xx answer is tried once more after a short pause, since it may be temporary.
+ *
+ * @param points - Up to 25 waypoints as `[lat, lng]`.
+ * @param radarMode - Radar's mode name (`foot`, `bike`, `car`).
+ * @param apiKey - Radar API key.
+ * @returns Radar's route, always with geometry.
+ * @throws NoRouteError when Radar has no route through these points.
+ */
+async function requestDirections(
+    points: [number, number][],
+    radarMode: string,
+    apiKey: string
+): Promise<RadarRoute> {
+    const url = new URL('https://api.radar.io/v1/route/directions');
+    // Pipe-delimited lat,lng pairs
+    url.searchParams.append('locations', points.map(([lat, lng]) => `${lat},${lng}`).join('|'));
+    url.searchParams.append('mode', radarMode);
+    url.searchParams.append('geometry', 'linestring'); // Get GeoJSON LineString
+    url.searchParams.append('units', 'metric');
+
+    const send = () => fetch(url.toString(), {
+        method: "GET",
+        headers: {
+            "Authorization": apiKey
+        },
+        signal: AbortSignal.timeout(RADAR_API.directionsTimeoutMs),
+    });
+
+    let response = await send();
+    if (response.status >= 500) {
+        console.warn(`[RadarService] Radar answered ${response.status}, trying once more`);
+        await pause(RADAR_API.serverErrorRetryDelayMs);
+        response = await send();
+    }
+
+    if (!response.ok) {
+        const errorText = await response.text();
+        console.error(`[RadarService] Radar API Error: ${response.status} ${response.statusText} - ${errorText}`);
+        if (NO_ROUTE_ANSWER.test(errorText)) throw new NoRouteError();
+        throw new Error(`Radar API Error: ${response.status} ${response.statusText} - ${errorText}`);
+    }
+
+    const data = await response.json();
+    const route = data.routes?.[0];
+    if (!route?.geometry?.coordinates?.length) throw new NoRouteError();
+    return route;
+}
+
 /**
  * Routes a waypoint list through the Radar directions API, in chunks.
+ *
+ * When Radar has no route for a chunk, the waypoints it cannot reach are searched for and
+ * left out, and the route goes on from the last one it reached to the next. The gap is
+ * always routed, never joined with a straight line passed off as a route.
  *
  * @param waypoints - Waypoints as `[lat, lng]`.
  * @param radarMode - Radar's mode name (`foot`, `bike`, `car`).
  * @param apiKey - Radar API key.
- * @returns The stitched route and its per-leg detail.
- * @throws NoRouteError when Radar has no route for a chunk. Skipping the chunk instead
- *   would join its neighbours with a straight line and pass that off as a route.
+ * @param maxSkipped - How many waypoints may be left out. With 0, the first chunk without a
+ *   route fails the pass, at no extra requests.
+ * @returns The stitched route, its per-leg detail and the waypoints it visits.
+ * @throws NoRouteError when more than `maxSkipped` waypoints are unreachable, or finding them
+ *   takes more than `RADAR_API.maxSkipSearchRequests` requests.
  */
 async function routeWaypoints(
     waypoints: [number, number][],
     radarMode: string,
-    apiKey: string
+    apiKey: string,
+    maxSkipped = 0
 ): Promise<RoutedWaypoints> {
     const chunks = chunkWaypoints(waypoints);
     console.log(`[RadarService] Routing ${waypoints.length} waypoints in ${chunks.length} chunk(s)`);
 
+    const visited: [number, number][] = [];
     const features: Feature[] = [];
     const legSummaries = new Map<number, RouteLegSummary>();
     const legPaths = new Map<number, [number, number][]>();
     let distance = 0;
     let duration = 0;
+    let skipped = 0;
+    let searchRequests = 0;
 
-    for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
-        const chunk = chunks[chunkIdx].points;
-        // Format coordinates as pipe-delimited lat,lng pairs
-        const locationsParam = chunk.map((c: number[]) => `${c[0]},${c[1]}`).join('|');
+    /** Appends a routed stretch. Its first point is the last visited one, except at the start. */
+    const append = (points: [number, number][], route: RadarRoute) => {
+        const start = Math.max(0, visited.length - 1);
+        visited.push(...(visited.length === 0 ? points : points.slice(1)));
 
-        console.log(`[RadarService] Processing chunk ${chunkIdx + 1}/${chunks.length} with ${chunk.length} points`);
+        const stretch = { distance: route.distance?.value || 0, duration: route.duration?.value || 0 };
+        features.push({ type: "Feature", properties: { summary: stretch }, geometry: route.geometry });
+        distance += stretch.distance;
+        duration += stretch.duration;
+        collectLegSummaries(route.legs, start, visited, legSummaries, legPaths);
+    };
 
-        const url = new URL('https://api.radar.io/v1/route/directions');
-        url.searchParams.append('locations', locationsParam);
-        url.searchParams.append('mode', radarMode);
-        url.searchParams.append('geometry', 'linestring'); // Get GeoJSON LineString
-        url.searchParams.append('units', 'metric');
-
+    /** The route through these points, or null when Radar has none and points may be skipped. */
+    const findRoute = async (points: [number, number][]): Promise<RadarRoute | null> => {
         try {
-            const response = await fetch(url.toString(), {
-                method: "GET",
-                headers: {
-                    "Authorization": apiKey
-                },
-                signal: AbortSignal.timeout(RADAR_API.directionsTimeoutMs),
-            });
+            return await requestDirections(points, radarMode, apiKey);
+        } catch (error) {
+            if (maxSkipped > 0 && error instanceof NoRouteError) return null;
+            throw error;
+        } finally {
+            // Add a small delay to avoid rate limits
+            await pause(RADAR_API.delayBetweenChunksMs);
+        }
+    };
 
-            if (!response.ok) {
-                const errorText = await response.text();
-                console.error(`[RadarService] Radar API Error: ${response.status} ${response.statusText} - ${errorText}`);
-                if (/route not found/i.test(errorText)) throw new NoRouteError();
-                throw new Error(`Radar API Error: ${response.status} ${response.statusText} - ${errorText}`);
+    /** `findRoute` for the requests only a chunk without a route needs, which are capped. */
+    const search = (points: [number, number][]) => {
+        if (++searchRequests > RADAR_API.maxSkipSearchRequests) throw new NoRouteError();
+        return findRoute(points);
+    };
+
+    // Where a closed shape ends. It moves along with the start, so the route stays a loop.
+    let loopEnd: [number, number] | null =
+        calculateDistance(waypoints[0], waypoints[waypoints.length - 1]) < GEO.closedLoopThresholdMeters
+            ? waypoints[waypoints.length - 1]
+            : null;
+
+    /** Drops the first point, and closes a loop at the new first one. */
+    const startFromNext = ([, ...points]: [number, number][]) => {
+        if (loopEnd) {
+            if (points[points.length - 1] === loopEnd) points[points.length - 1] = points[0];
+            loopEnd = points[0];
+        }
+        return points;
+    };
+
+    /**
+     * Routes one chunk, leaving out the points Radar cannot reach.
+     * Returns the point the next chunk starts from.
+     */
+    const routeChunk = async (chunk: [number, number][]): Promise<[number, number]> => {
+        let rest = chunk;
+        let route = await findRoute(rest);
+
+        while (!route) {
+            // Halve the range until the longest stretch that still has a route is known.
+            let reachable = 0;
+            let blocked = rest.length - 1;
+            let stretch: RadarRoute | null = null;
+            while (blocked - reachable > 1) {
+                const middle = Math.floor((reachable + blocked) / 2);
+                const found = await search(rest.slice(0, middle + 1));
+                if (found) {
+                    reachable = middle;
+                    stretch = found;
+                } else {
+                    blocked = middle;
+                }
             }
 
-            const data = await response.json();
+            let nextLeg: RadarRoute | null = null;
+            if (stretch) {
+                append(rest.slice(0, reachable + 1), stretch);
+                rest = rest.slice(reachable);
+                // The stretch as a whole can fail where this leg alone works; then skip nothing.
+                nextLeg = await search(rest.slice(0, 2));
+            }
 
-            // Radar returns a GeoJSON LineString in geometry.coordinates
-            const route = data.routes?.[0];
-            if (!route?.geometry?.coordinates?.length) throw new NoRouteError();
+            if (nextLeg) {
+                append(rest.slice(0, 2), nextLeg);
+                rest = rest.slice(1);
+            } else {
+                if (++skipped > maxSkipped) throw new NoRouteError();
+                // Until something is routed, the starting point can be the unreachable one.
+                const startIsBad =
+                    visited.length === 0 && rest.length > 2 && (await search(rest.slice(1, 3))) !== null;
+                rest = startIsBad ? startFromNext(rest) : [rest[0], ...rest.slice(2)];
+            }
 
-            features.push({
-                type: "Feature",
-                properties: {
-                    summary: {
-                        distance: route.distance?.value || 0,
-                        duration: route.duration?.value || 0
-                    }
-                },
-                geometry: route.geometry
-            });
+            if (rest.length < 2) return rest[0];
+            route = await search(rest);
+        }
 
-            distance += route.distance?.value || 0;
-            duration += route.duration?.value || 0;
+        append(rest, route);
+        return rest[rest.length - 1];
+    };
 
-            collectLegSummaries(
-                route.legs,
-                chunks[chunkIdx].start,
-                waypoints,
-                legSummaries,
-                legPaths
-            );
+    let from = waypoints[0];
 
-            // Add a small delay to avoid rate limits
-            await new Promise(resolve => setTimeout(resolve, RADAR_API.delayBetweenChunksMs));
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } catch (e: any) {
-            console.error(`[RadarService] Fetch error for chunk: ${e.message || e}`);
+    for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
+        const points = [from, ...(chunks[chunkIdx].points.slice(1) as [number, number][])];
+        if (loopEnd && chunkIdx === chunks.length - 1) points[points.length - 1] = loopEnd;
+        console.log(`[RadarService] Processing chunk ${chunkIdx + 1}/${chunks.length} with ${points.length} points`);
+
+        try {
+            from = await routeChunk(points);
+        } catch (e: unknown) {
+            console.error(`[RadarService] Fetch error for chunk: ${e instanceof Error ? e.message : e}`);
 
             // Capture error in Sentry with context
             Sentry.captureException(e, {
@@ -244,11 +370,19 @@ async function routeWaypoints(
                     chunkIndex: chunkIdx,
                     totalChunks: chunks.length,
                     mode: radarMode,
+                    skippedWaypoints: skipped,
                 }
             });
 
             throw e; // Re-throw to indicate a failure in route generation
         }
+    }
+
+    if (skipped > 0) {
+        console.warn(
+            `[RadarService] Skipped ${skipped} of ${waypoints.length} waypoint(s) Radar could not reach, ` +
+            `using ${searchRequests} extra request(s)`
+        );
     }
 
     // Stitch features into a single LineString
@@ -261,6 +395,8 @@ async function routeWaypoints(
     }
 
     return {
+        waypoints: visited,
+        skipped,
         features,
         coordinates,
         legs: Array.from(legSummaries.values()).sort((a, b) => a.index - b.index),
@@ -691,7 +827,8 @@ async function applyRiverRepair(
  * @param options - Configuration options including coordinates and mode.
  * @param onProgress - Optional; told about slow stages (see `RouteProgressStage`).
  * @returns A GeoJSON FeatureCollection containing the route.
- * @throws NoRouteError when Radar has no route for part of the shape.
+ *   `properties.skippedWaypoints` counts the points left out because Radar could not reach them.
+ * @throws NoRouteError when Radar cannot reach more of the shape than `RADAR_API.maxSkippedShare`.
  */
 export async function getRadarRoute(
     options: RouteGenerationOptions,
@@ -747,7 +884,14 @@ export async function getRadarRoute(
     const radarMode = MODE_TO_RADAR[mode as TransportMode] || "car";
 
     let waypoints = simplifiedCoordinates as [number, number][];
-    let routed = await routeWaypoints(waypoints, radarMode, RADAR_API_KEY);
+    let routed = await routeWaypoints(
+        waypoints,
+        radarMode,
+        RADAR_API_KEY,
+        Math.floor(waypoints.length * RADAR_API.maxSkippedShare)
+    );
+    const skippedWaypoints = routed.skipped;
+    waypoints = routed.waypoints;
 
     const repaired = await applyRiverRepair(waypoints, routed, mode as TransportMode, radarMode, RADAR_API_KEY, onProgress);
     waypoints = repaired.waypoints;
@@ -800,6 +944,7 @@ export async function getRadarRoute(
                         routedDuration: routed.duration
                     },
                     legs: routed.legs,
+                    ...(skippedWaypoints > 0 ? { skippedWaypoints } : {}),
                     ...(repaired.diagnostics ? { riverCrossing: repaired.diagnostics } : {}),
                     ...(cleanup.spurs.length > 0
                         ? {

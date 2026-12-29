@@ -71,7 +71,8 @@ The `radarService.ts` file returns a mock response if no Radar API key is config
 ### Common API Issues
 - **429 Too Many Requests:** The free tier has limits. Wait a minute or check your Radar dashboard.
 - **No route found (`code: "no-route"`):** Points may be too far apart or in non-navigable areas. Try a different location or transportation mode.
-- **Chunk failures:** If one chunk fails, the entire route fails. Check console for specific error messages.
+- **Skipped waypoints:** `[RadarService] Skipped 1 of 140 waypoint(s) Radar could not reach` means the route left out up to 10% of the shape and the user was told.
+- **Chunk failures:** Any other chunk failure fails the entire route, a `5xx` after one more try. Check console for specific error messages.
 
 ## Caching (Upstash Redis)
 

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { hashCoordinates, getRadarRoute, getRadarAutocomplete, chunkWaypoints } from '../../src/lib/radarService';
 import { calculateRouteLength } from '../../src/lib/geoUtils';
 import { NoRouteError } from '../../src/lib/routeErrors';
+import { RADAR_API } from '../../src/config';
 
 // Mock the Redis module; set is shared so a test can check what was cached.
 const mockRedisSet = vi.hoisted(() => vi.fn());
@@ -666,34 +667,213 @@ describe('radarService', () => {
             })).rejects.toThrow(NoRouteError);
         });
 
-        it.each([
-            ['no routes', { routes: [] }],
-            ['a route without geometry', { routes: [{ distance: { value: 1 } }] }],
-        ])('fails, uncached, when one chunk of several comes back with %s', async (_label, body) => {
-            vi.stubEnv('NEXT_PUBLIC_RADAR_LIVE_PK', 'test-api-key');
-            vi.stubEnv('KV_REST_API_URL', 'https://redis.example');
-            vi.stubEnv('KV_REST_API_TOKEN', 'token');
-            mockFetch.mockImplementation(async (url: string) => {
-                if (mockFetch.mock.calls.length === 2) return { ok: true, json: async () => body };
-                const points = new URL(url).searchParams.get('locations')!.split('|').map(p => p.split(',').map(Number));
-                return {
-                    ok: true,
-                    json: async () => ({
-                        routes: [{
-                            distance: { value: 1000 },
-                            duration: { value: 100 },
-                            geometry: { type: 'LineString', coordinates: points.map(([lat, lng]) => [lng, lat]) },
-                        }],
-                    }),
-                };
+        describe('when Radar cannot reach part of the shape', () => {
+            type Point = [number, number];
+            const notFound = (message: string) => ({
+                ok: false,
+                status: 400,
+                statusText: 'Bad Request',
+                text: async () => JSON.stringify({ meta: { code: 400, message } }),
             });
-            // Zig-zag so simplification keeps every point: three chunks.
-            const coordinates = Array.from({ length: 30 }, (_, i): [number, number] => [52 + i * 0.002, 21 + (i % 2) * 0.004]);
+            const key = ([lat, lng]: Point) => `${lat},${lng}`;
+            const requested = (url: string) =>
+                new URL(url).searchParams.get('locations')!.split('|').map(p => p.split(',').map(Number) as Point);
 
-            await expect(getRadarRoute({ coordinates, mode: 'driving-car' })).rejects.toThrow(NoRouteError);
-            expect(mockFetch).toHaveBeenCalledTimes(2);
-            expect(mockRedisSet).not.toHaveBeenCalled();
-            mockFetch.mockReset();
+            /** A Radar that draws straight legs, and has no route where `fails` says so. */
+            function radar(fails: (points: Point[]) => boolean, failure: unknown = notFound('Route not found')) {
+                mockFetch.mockImplementation(async (url: string) => {
+                    const points = requested(url);
+                    if (fails(points)) return failure;
+                    const line = points.map(([lat, lng]) => [lng, lat]);
+                    return {
+                        ok: true,
+                        json: async () => ({
+                            routes: [{
+                                distance: { value: 100 * (points.length - 1) },
+                                duration: { value: 60 },
+                                geometry: { type: 'LineString', coordinates: line },
+                                legs: line.slice(1).map((to, i) => ({
+                                    distance: { value: 100 },
+                                    geometry: { type: 'LineString', coordinates: [line[i], to] },
+                                })),
+                            }],
+                        }),
+                    };
+                });
+            }
+
+            /** Radar cannot reach these points of the shape. */
+            const unreachable = (shape: Point[], indexes: number[]) => {
+                const blocked = new Set(indexes.map(i => key(shape[i])));
+                return (points: Point[]) => points.some(p => blocked.has(key(p)));
+            };
+
+            /** Zig-zag, so simplification keeps every point. */
+            const zigzag = (count: number) =>
+                Array.from({ length: count }, (_, i): Point => [52 + i * 0.002, 21 + (i % 2) * 0.004]);
+
+            /** Runs the pauses between requests instantly. */
+            async function route(coordinates: Point[]) {
+                const result = getRadarRoute({ coordinates, mode: 'driving-car' });
+                result.catch(() => {});
+                await vi.runAllTimersAsync();
+                return result;
+            }
+
+            const lineOf = (result: Awaited<ReturnType<typeof route>>) =>
+                (result.features[0].geometry as { coordinates: number[][] }).coordinates.map(([lng, lat]) => [lat, lng]);
+
+            beforeEach(() => {
+                vi.useFakeTimers();
+                vi.stubEnv('NEXT_PUBLIC_RADAR_LIVE_PK', 'test-api-key');
+                vi.stubEnv('KV_REST_API_URL', 'https://redis.example');
+                vi.stubEnv('KV_REST_API_TOKEN', 'token');
+            });
+            afterEach(() => {
+                vi.useRealTimers();
+                mockFetch.mockReset();
+            });
+
+            // 30 points are three chunks, 0-10, 10-20 and 20-29, and allow three skipped points.
+            it.each([
+                ['inside a chunk', [14]],
+                ['shared by two chunks', [10]],
+                ['at the start', [0]],
+                ['at the end', [29]],
+                ['next to each other', [15, 16]],
+                ['in different chunks', [4, 13, 27]],
+            ])('routes around unreachable points %s', async (_label, gone) => {
+                const shape = zigzag(30);
+                radar(unreachable(shape, gone));
+
+                const result = await route(shape);
+
+                const kept = shape.filter((_, i) => !gone.includes(i));
+                expect(lineOf(result)).toEqual(kept);
+                const properties = result.features[0].properties!;
+                expect(properties.skippedWaypoints).toBe(gone.length);
+                // One leg per pair of kept points, including the one across each gap.
+                expect(properties.legs.map((leg: { index: number }) => leg.index)).toEqual(kept.slice(1).map((_, i) => i));
+                expect(properties.summary.routedDistance).toBe(100 * (kept.length - 1));
+                expect(mockRedisSet).toHaveBeenCalledOnce();
+            });
+
+            it.each([
+                ['"Could not route between coordinates"', notFound('Could not route between coordinates')],
+                ['no routes', { ok: true, json: async () => ({ routes: [] }) }],
+                ['a route without geometry', { ok: true, json: async () => ({ routes: [{ distance: { value: 1 } }] }) }],
+            ])('treats %s as no route too', async (_label, answer) => {
+                const shape = zigzag(30);
+                radar(unreachable(shape, [14]), answer);
+
+                expect((await route(shape)).features[0].properties?.skippedWaypoints).toBe(1);
+            });
+
+            it.each([[12], [30]])('keeps a loop of %i points closed when its start is unreachable', async count => {
+                const shape = Array.from({ length: count }, (_, i): Point => {
+                    const angle = (2 * Math.PI * (i % (count - 1))) / (count - 1);
+                    return [52 + 0.02 * Math.sin(angle), 21 + 0.02 * Math.cos(angle)];
+                });
+                radar(unreachable(shape, [0]));
+
+                const result = await route(shape);
+
+                expect(lineOf(result)).toEqual([...shape.slice(1, -1), shape[1]]);
+                expect(result.features[0].properties?.skippedWaypoints).toBe(1);
+            });
+
+            it('adds few requests for one unreachable point, and none for a complete route', async () => {
+                const shape = zigzag(30);
+                radar(() => false);
+                const complete = await route(shape);
+                expect(mockFetch).toHaveBeenCalledTimes(3);
+                expect(complete.features[0].properties).not.toHaveProperty('skippedWaypoints');
+
+                mockFetch.mockClear();
+                radar(unreachable(shape, [14]));
+                await route(shape);
+                expect(mockFetch.mock.calls.length).toBeLessThanOrEqual(3 + 6);
+            });
+
+            it('skips nothing when only the long request fails', async () => {
+                const shape = zigzag(30);
+                radar(points => points.length > 7);
+
+                const result = await route(shape);
+
+                expect(lineOf(result)).toEqual(shape);
+                expect(result.features[0].properties).not.toHaveProperty('skippedWaypoints');
+            });
+
+            it('fails, uncached, when more than a tenth of the shape is unreachable', async () => {
+                const shape = zigzag(30);
+                radar(unreachable(shape, [3, 12, 14, 25]));
+
+                await expect(route(shape)).rejects.toThrow(NoRouteError);
+                expect(mockRedisSet).not.toHaveBeenCalled();
+            });
+
+            it('fails a shape too small to lose a point after one request', async () => {
+                const shape = zigzag(9);
+                radar(unreachable(shape, [4]));
+
+                await expect(route(shape)).rejects.toThrow(NoRouteError);
+                expect(mockFetch).toHaveBeenCalledOnce();
+            });
+
+            it('stops searching at the request cap', async () => {
+                const shape = zigzag(200);
+                radar(unreachable(shape, Array.from({ length: 20 }, (_, i) => i * 10 + 5)));
+
+                await expect(route(shape)).rejects.toThrow(NoRouteError);
+                expect(mockFetch.mock.calls.length).toBeLessThanOrEqual(20 + RADAR_API.maxSkipSearchRequests);
+            });
+
+            it('repairs river crossings on the points it kept', async () => {
+                const shape = zigzag(30);
+                radar(unreachable(shape, [14]));
+                // No water data: the waypoints beside the 350 m legs, far too long for walking, get dropped.
+                let firstPass = 0;
+                mockGetWaterAndBridges.mockImplementationOnce(async () => {
+                    firstPass = mockFetch.mock.calls.length;
+                    return null as never;
+                });
+
+                const result = getRadarRoute({ coordinates: shape, mode: 'foot-walking' });
+                await vi.runAllTimersAsync();
+
+                expect((await result).features[0].properties?.skippedWaypoints).toBe(1);
+                const reroutes = mockFetch.mock.calls.slice(firstPass);
+                expect(reroutes.length).toBeGreaterThan(0);
+                expect(reroutes.flatMap(([url]) => requested(url).map(key))).not.toContain(key(shape[14]));
+            });
+
+            const serverError = {
+                ok: false,
+                status: 500,
+                statusText: 'Internal Server Error',
+                text: async () => 'Internal server error',
+            };
+
+            it("tries a chunk once more after Radar's own server error", async () => {
+                const shape = zigzag(30);
+                let calls = 0;
+                radar(() => ++calls === 2, serverError);
+
+                const result = await route(shape);
+
+                expect(mockFetch).toHaveBeenCalledTimes(4);
+                expect(mockFetch.mock.calls[2][0]).toBe(mockFetch.mock.calls[1][0]);
+                expect(lineOf(result)).toEqual(shape);
+                expect(result.features[0].properties).not.toHaveProperty('skippedWaypoints');
+            });
+
+            it('fails when the second try is a server error as well', async () => {
+                radar(() => true, serverError);
+
+                await expect(route(zigzag(30))).rejects.toThrow('Radar API Error: 500');
+                expect(mockFetch).toHaveBeenCalledTimes(2);
+            });
         });
 
         it('recognises a "Route not found" error from Radar', async () => {

@@ -75,6 +75,11 @@ POST /api/radar/directions
 
 Server proxies to Radar API, handles auth, and caches results.
 
+**Unreachable points:** when Radar has no route for a chunk, the points it cannot reach are searched
+for (by halving the chunk) and left out, and the route continues to the next reachable point. This is
+allowed for up to 10% of the points; the result page then says that part of the shape is simplified.
+Shapes with fewer than 10 points cannot lose any.
+
 ### 4b. River Crossing Repair (walking and cycling)
 
 Radar's foot and bike profiles route along the ferry ways in the Thames, so a shape drawn over
@@ -217,8 +222,8 @@ Routes cached in Upstash Redis:
 | Error | Cause | Resolution |
 |-------|-------|------------|
 | "At least 2 coordinates required" | Empty or single point | Check shape extraction |
-| `code: "no-route"` (422) | Radar has no route for part of the shape | Try a different location, mode or shape |
-| `code: "failed"` (500) | Radar error or timeout (20 s per request) | Try again |
+| `code: "no-route"` (422) | Radar cannot reach more than 10% of the shape | Try a different location, mode or shape |
+| `code: "failed"` (500) | Radar error (a 5xx is retried once) or timeout (20 s per request) | Try again |
 | "Rate limit exceeded" | Too many requests | Wait and retry |
 
 ## Performance

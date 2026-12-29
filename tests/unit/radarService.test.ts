@@ -675,6 +675,12 @@ describe('radarService', () => {
                 statusText: 'Bad Request',
                 text: async () => JSON.stringify({ meta: { code: 400, message } }),
             });
+            const serverError = {
+                ok: false,
+                status: 500,
+                statusText: 'Internal Server Error',
+                text: async () => 'Internal server error',
+            };
             const key = ([lat, lng]: Point) => `${lat},${lng}`;
             const requested = (url: string) =>
                 new URL(url).searchParams.get('locations')!.split('|').map(p => p.split(',').map(Number) as Point);
@@ -769,17 +775,57 @@ describe('radarService', () => {
                 expect((await route(shape)).features[0].properties?.skippedWaypoints).toBe(1);
             });
 
-            it.each([[12], [30]])('keeps a loop of %i points closed when its start is unreachable', async count => {
-                const shape = Array.from({ length: count }, (_, i): Point => {
+            /** A circle whose last point is `gap` degrees of latitude away from its first. */
+            const loop = (count: number, gap = 0) =>
+                Array.from({ length: count }, (_, i): Point => {
                     const angle = (2 * Math.PI * (i % (count - 1))) / (count - 1);
-                    return [52 + 0.02 * Math.sin(angle), 21 + 0.02 * Math.cos(angle)];
+                    return [52 + 0.02 * Math.sin(angle) - (i === count - 1 ? gap : 0), 21 + 0.02 * Math.cos(angle)];
                 });
-                radar(unreachable(shape, [0]));
+
+            it.each([
+                [12, [0]],
+                [30, [0]],
+                [21, [0, 2]],
+            ])('keeps a loop of %i points closed when it cannot reach %j', async (count, gone) => {
+                const shape = loop(count);
+                radar(unreachable(shape, gone));
 
                 const result = await route(shape);
 
-                expect(lineOf(result)).toEqual([...shape.slice(1, -1), shape[1]]);
+                const kept = shape.slice(0, -1).filter((_, i) => !gone.includes(i));
+                expect(lineOf(result)).toEqual([...kept, kept[0]]);
+                expect(result.features[0].properties?.skippedWaypoints).toBe(gone.length);
+            });
+
+            it('leads a loop back to its start when only its last point is unreachable', async () => {
+                const shape = loop(12, 0.0003);
+                radar(unreachable(shape, [11]));
+
+                const result = await route(shape);
+
+                expect(lineOf(result)).toEqual([...shape.slice(0, -1), shape[0]]);
                 expect(result.features[0].properties?.skippedWaypoints).toBe(1);
+            });
+
+            it.each([
+                ['the first and the third', [0, 2]],
+                ['the second', [1]],
+                ['the first two', [0, 1]],
+            ])('leaves out only %s point of a shape', async (_label, gone) => {
+                const shape = zigzag(20);
+                radar(unreachable(shape, gone));
+
+                const result = await route(shape);
+
+                expect(lineOf(result)).toEqual(shape.filter((_, i) => !gone.includes(i)));
+                expect(result.features[0].properties?.skippedWaypoints).toBe(gone.length);
+            });
+
+            it('fails when no leg of the first chunk has a route', async () => {
+                const shape = zigzag(200);
+                radar(unreachable(shape, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+
+                await expect(route(shape)).rejects.toThrow(NoRouteError);
             });
 
             it('adds few requests for one unreachable point, and none for a complete route', async () => {
@@ -821,12 +867,23 @@ describe('radarService', () => {
                 expect(mockFetch).toHaveBeenCalledOnce();
             });
 
-            it('stops searching at the request cap', async () => {
+            it.each([
+                ['every request is answered at once', 1],
+                ['every request needs its second try', 2],
+            ])('stops searching at the request cap when %s', async (_label, tries) => {
                 const shape = zigzag(200);
-                radar(unreachable(shape, Array.from({ length: 20 }, (_, i) => i * 10 + 5)));
+                const fails = unreachable(shape, Array.from({ length: 20 }, (_, i) => i * 10 + 5));
+                radar(fails);
+                const answer = mockFetch.getMockImplementation()!;
+                let sent = 0;
+                if (tries === 2) mockFetch.mockImplementation(async url => (++sent % 2 ? serverError : answer(url)));
+                const log = vi.spyOn(console, 'log');
 
                 await expect(route(shape)).rejects.toThrow(NoRouteError);
-                expect(mockFetch.mock.calls.length).toBeLessThanOrEqual(20 + RADAR_API.maxSkipSearchRequests);
+
+                // Each chunk starts with one ordinary request; all others are the search.
+                const chunks = log.mock.calls.filter(([line]) => String(line).includes('Processing chunk')).length;
+                expect(mockFetch.mock.calls.length - chunks * tries).toBe(RADAR_API.maxSkipSearchRequests);
             });
 
             it('repairs river crossings on the points it kept', async () => {
@@ -847,13 +904,6 @@ describe('radarService', () => {
                 expect(reroutes.length).toBeGreaterThan(0);
                 expect(reroutes.flatMap(([url]) => requested(url).map(key))).not.toContain(key(shape[14]));
             });
-
-            const serverError = {
-                ok: false,
-                status: 500,
-                statusText: 'Internal Server Error',
-                text: async () => 'Internal server error',
-            };
 
             it("tries a chunk once more after Radar's own server error", async () => {
                 const shape = zigzag(30);

@@ -176,13 +176,15 @@ const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
  * @param points - Up to 25 waypoints as `[lat, lng]`.
  * @param radarMode - Radar's mode name (`foot`, `bike`, `car`).
  * @param apiKey - Radar API key.
+ * @param mayRetry - Asked before the second try, for callers that limit their requests.
  * @returns Radar's route, always with geometry.
  * @throws NoRouteError when Radar has no route through these points.
  */
 async function requestDirections(
     points: [number, number][],
     radarMode: string,
-    apiKey: string
+    apiKey: string,
+    mayRetry: () => boolean = () => true
 ): Promise<RadarRoute> {
     const url = new URL('https://api.radar.io/v1/route/directions');
     // Pipe-delimited lat,lng pairs
@@ -200,7 +202,7 @@ async function requestDirections(
     });
 
     let response = await send();
-    if (response.status >= 500) {
+    if (response.status >= 500 && mayRetry()) {
         console.warn(`[RadarService] Radar answered ${response.status}, trying once more`);
         await pause(RADAR_API.serverErrorRetryDelayMs);
         response = await send();
@@ -266,9 +268,12 @@ async function routeWaypoints(
     };
 
     /** The route through these points, or null when Radar has none and points may be skipped. */
-    const findRoute = async (points: [number, number][]): Promise<RadarRoute | null> => {
+    const findRoute = async (
+        points: [number, number][],
+        mayRetry?: () => boolean
+    ): Promise<RadarRoute | null> => {
         try {
-            return await requestDirections(points, radarMode, apiKey);
+            return await requestDirections(points, radarMode, apiKey, mayRetry);
         } catch (error) {
             if (maxSkipped > 0 && error instanceof NoRouteError) return null;
             throw error;
@@ -280,8 +285,13 @@ async function routeWaypoints(
 
     /** `findRoute` for the requests only a chunk without a route needs, which are capped. */
     const search = (points: [number, number][]) => {
-        if (++searchRequests > RADAR_API.maxSkipSearchRequests) throw new NoRouteError();
-        return findRoute(points);
+        const spendRequest = () => {
+            if (searchRequests >= RADAR_API.maxSkipSearchRequests) return false;
+            searchRequests++;
+            return true;
+        };
+        if (!spendRequest()) throw new NoRouteError();
+        return findRoute(points, spendRequest);
     };
 
     // Where a closed shape ends. It moves along with the start, so the route stays a loop.
@@ -289,13 +299,42 @@ async function routeWaypoints(
     let loopEnd: [number, number] | null =
         calculateDistance(waypoints[0], lastWaypoint) < GEO.closedLoopThresholdMeters ? lastWaypoint : null;
 
-    /** Drops the first point, and closes a loop at the new first one. */
-    const startFromNext = ([, ...points]: [number, number][]) => {
-        if (loopEnd) {
-            if (points.at(-1) === loopEnd) points[points.length - 1] = points[0];
-            loopEnd = points[0];
+    const skip = () => {
+        if (++skipped > maxSkipped) throw new NoRouteError();
+    };
+
+    /**
+     * Leaves out the unreachable points at the start of the route, where the first leg has none.
+     *
+     * A failed leg does not say which of its ends is unreachable. So this looks for the first leg
+     * that works, and then tries each point before it against one that is known to be reachable.
+     */
+    const dropUnreachableStart = async (points: [number, number][]) => {
+        let first = 1;
+        while (first < points.length - 1 && !(await search(points.slice(first, first + 2)))) first++;
+        if (first >= points.length - 1) throw new NoRouteError();
+
+        let kept = points.slice(first);
+        for (let i = first - 1; i >= 0; i--) {
+            // The leg to its direct neighbour already failed.
+            const failed = kept[0] === points[i + 1] || !(await search([points[i], kept[0]]));
+            if (failed) skip();
+            else kept = [points[i], ...kept];
         }
-        return points;
+
+        if (loopEnd && kept[0] !== points[0]) {
+            if (kept.at(-1) === loopEnd) kept[kept.length - 1] = kept[0];
+            loopEnd = kept[0];
+        }
+        return kept;
+    };
+
+    /** Leads a loop back to its start when the point that closed it was skipped. */
+    const closeLoop = async () => {
+        if (!loopEnd || visited.at(-1) === loopEnd) return;
+        const points = [visited[visited.length - 1], visited[0]];
+        const route = await search(points);
+        if (route) append(points, route);
     };
 
     /**
@@ -337,15 +376,14 @@ async function routeWaypoints(
                 nextLeg = await search(rest.slice(0, 2));
             }
 
-            if (nextLeg) {
+            if (visited.length === 0) {
+                rest = await dropUnreachableStart(rest);
+            } else if (nextLeg) {
                 append(rest.slice(0, 2), nextLeg);
                 rest = rest.slice(1);
             } else {
-                if (++skipped > maxSkipped) throw new NoRouteError();
-                // Until something is routed, the starting point can be the unreachable one.
-                const startIsBad =
-                    visited.length === 0 && rest.length > 2 && (await search(rest.slice(1, 3))) !== null;
-                rest = startIsBad ? startFromNext(rest) : [rest[0], ...rest.slice(2)];
+                skip();
+                rest = [rest[0], ...rest.slice(2)];
             }
 
             if (rest.length < 2) return rest[0];
@@ -365,6 +403,7 @@ async function routeWaypoints(
 
         try {
             from = await routeChunk(points);
+            if (chunkIdx === chunks.length - 1) await closeLoop();
         } catch (e: unknown) {
             console.error(`[RadarService] Fetch error for chunk: ${e instanceof Error ? e.message : e}`);
 

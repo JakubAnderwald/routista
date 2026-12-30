@@ -2,11 +2,12 @@
 //
 // Merging to main deploys to production, so this checks the PR, merges exactly the
 // commit it checked, tests production and rolls back when that fails.
-// Exit codes: 0 merged (or would merge), 2 refused, 3 production failed after the merge.
+// Exit codes: 0 merged (or would merge), 2 refused, 3 merged, but not live or production failed.
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { mayBeLive, requestDeployment, vercelDeployments, waitUntilDeployed } from './deploy.mjs';
 import { ROOT, STATE_DIR, gh, readJson, run, secrets, sleep, writeJson } from './lib.mjs';
 import {
     MAX_MERGES_PER_NIGHT, MAX_REVIEW_WAIT_MIN, REPO, isDependabot, mergeBlockers, rateLimitWaitMin,
@@ -206,18 +207,15 @@ night.merges.push({ number, title: pr.title, commit, at: new Date().toISOString(
 night.stopped = `checks after merging #${number} did not finish`;
 writeJson('run.json', night);
 
+const io = {
+    sleep, vercelDeployments, requestDeployment, log: console.log,
+    finishedUrl: (sha) => deploymentUrl(sha, 'Production'),
+};
 let problem = null;
 try {
-    let live = null;
-    for (let i = 0; i < 40 && !live; i++) {
-        await sleep(15);
-        live = await deploymentUrl(commit, 'Production');
-    }
-    if (!live) problem = 'the production deployment did not finish in 10 minutes';
-    else {
-        const after = await productionOk(`after-${number}`);
-        if (!after.ok) problem = `the smoke test failed on production: ${after.detail}`;
-    }
+    await waitUntilDeployed(commit, io);
+    const after = await productionOk(`after-${number}`);
+    if (!after.ok) problem = `the smoke test failed on production: ${after.detail}`;
 } catch (error) {
     problem = error.message;
 }
@@ -229,10 +227,18 @@ if (!problem) {
     process.exit(0);
 }
 
-const rollback = await run('vercel', ['rollback', previous, '--yes'], { timeoutSec: 300 });
-const restored = rollback.code === 0 && (await productionOk(`rollback-${number}`)).ok;
-night.stopped = `#${number} was merged but ${problem}. `
-    + (restored ? `Rolled back to ${previous}` : `ROLLBACK TO ${previous} FAILED OR DID NOT HELP`);
+let outcome;
+if (await mayBeLive(commit, io)) {
+    const rollback = await run('vercel', ['rollback', previous, '--yes'], { timeoutSec: 300 });
+    const restored = rollback.code === 0 && (await productionOk(`rollback-${number}`)).ok;
+    outcome = restored ? `Rolled back to ${previous}` : `ROLLBACK TO ${previous} FAILED OR DID NOT HELP`;
+    if (rollback.code !== 0) outcome += `: ${rollback.stderr.trim().slice(-300)}`;
+} else {
+    const still = await productionOk(`not-live-${number}`);
+    outcome = `It never went live, so nothing was rolled back. Production still runs ${previous} and `
+        + (still.ok ? 'passes its smoke test' : `FAILS ITS SMOKE TEST: ${still.detail}`);
+}
+night.stopped = `#${number} was merged but ${problem}. ${outcome}`;
 writeJson('run.json', night);
 console.log(`PRODUCTION PROBLEM: ${night.stopped}`);
 process.exit(3);

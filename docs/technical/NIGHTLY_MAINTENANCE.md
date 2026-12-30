@@ -37,7 +37,11 @@ It merges what it can verify and asks Jakub about the rest. Code: `scripts/night
 - Changes to the job itself, agent rules or CI need Jakub. Dependabot may update workflow files.
 - At most 6 merges a night.
 
+Vercel can miss a push to `main` ([#187](https://github.com/JakubAnderwald/routista/issues/187)). When it has no
+deployment of the merge after 2 minutes, `deploy.mjs` requests one.
+
 After a merge it tests production. If that fails twice, it runs `vercel rollback` and merges nothing else that night.
+A merge that never went live is not rolled back, only reported.
 **After a rollback, Vercel stops putting new `main` deployments live** until one is promoted by hand:
 `vercel promote <url>`.
 

@@ -42,7 +42,7 @@ if [[ ! -d "$CLONE" ]]; then
 fi
 [[ -e "$CLONE/.nightly/OWN_CLONE" ]] || { echo "$CLONE exists but was not made by this script"; exit 1; }
 
-# Links the clone to the Vercel project, which `vercel rollback` needs.
+# Links the clone to the Vercel project, which merge.mjs needs to deploy and roll back.
 MAIN_CHECKOUT="$(dirname "$(git -C "$SOURCE" rev-parse --path-format=absolute --git-common-dir)")"
 mkdir -p "$CLONE/.vercel"
 [[ "$MAIN_CHECKOUT" == "$CLONE" ]] || cp "$MAIN_CHECKOUT/.vercel/project.json" "$CLONE/.vercel/project.json"

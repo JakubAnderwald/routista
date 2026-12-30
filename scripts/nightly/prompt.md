@@ -65,7 +65,7 @@ and rolls back on failure. Wait for CI to finish before you call it.
 - Exit 2: refused, with reasons. Fix a real problem and try again, at most twice per PR. Otherwise
   leave the PR open and report it. Never work around a refusal.
   "CodeRabbit rate limit" means it already waited as long as it can: leave the PR open for the next night.
-- Exit 3: production broke. Merge nothing else tonight. Open an issue and report it first.
+- Exit 3: merged, but it didn't go live or production broke; the output says which. Merge nothing else tonight. Open an issue and report it first.
 
 ## Asking Jakub
 

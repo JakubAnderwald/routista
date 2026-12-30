@@ -33,7 +33,7 @@ async function vercelApi(path, ...args) {
 export async function vercelDeployments(sha) {
     const { projectId } = JSON.parse(readFileSync(join(ROOT, '.vercel/project.json'), 'utf8'));
     const { deployments } = await vercelApi(`/v6/deployments?projectId=${projectId}&target=production&sha=${sha}`);
-    return deployments.filter((d) => d.meta?.githubCommitSha === sha);
+    return deployments;
 }
 
 /** Deploys the commit through Vercel's GitHub connection, exactly as a push would. */

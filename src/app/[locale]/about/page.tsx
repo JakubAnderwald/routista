@@ -87,8 +87,8 @@ export default async function About({ params }: { params: Promise<{ locale: stri
                             <li className="flex items-start gap-3">
                                 <span className="text-blue-600 text-xl">🗺️</span>
                                 <div>
-                                    <span className="font-semibold text-gray-900">{t('features.items.mapping.title')}</span>
-                                    <span className="text-gray-600">{t('features.items.mapping.description')}</span>
+                                    <span className="font-semibold text-gray-900 dark:text-white">{t('features.items.mapping.title')}</span>
+                                    <span className="text-gray-600 dark:text-gray-300">{t('features.items.mapping.description')}</span>
                                 </div>
                             </li>
                             <li className="flex items-start gap-3">
@@ -122,8 +122,8 @@ export default async function About({ params }: { params: Promise<{ locale: stri
                             <li className="flex items-start gap-3">
                                 <span className="text-blue-600 text-xl">🆓</span>
                                 <div>
-                                    <span className="font-semibold text-gray-900">{t('features.items.free.title')}</span>
-                                    <span className="text-gray-600">{t('features.items.free.description')}</span>
+                                    <span className="font-semibold text-gray-900 dark:text-white">{t('features.items.free.title')}</span>
+                                    <span className="text-gray-600 dark:text-gray-300">{t('features.items.free.description')}</span>
                                 </div>
                             </li>
                         </ul>

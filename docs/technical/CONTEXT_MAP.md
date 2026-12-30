@@ -134,6 +134,7 @@ This file maps concepts and features to their source of truth in the codebase. U
     *   `fastGlobShim.test.ts`: The ESLint plugin resolves `fast-glob` to `shims/fast-glob`, and literal directories aren't expanded.
 *   `integration/exampleImages.test.ts`: Every built-in example image yields a usable shape.
 *   `components/`: Component tests using React Testing Library.
+    *   `AboutPage.test.tsx`: Every entry in the feature list has a dark mode text color.
     *   `CreateClient.test.tsx`: The create wizard: both variants, error messages, image URL cleanup, GPX download.
     *   `ImageUpload.test.tsx`: File upload, drag-drop, preview tests.
     *   `ModeSelector.test.tsx`: Transport mode selection tests.

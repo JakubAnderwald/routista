@@ -123,6 +123,7 @@ This file maps concepts and features to their source of truth in the codebase. U
     *   `instrumentation.test.ts`: `src/instrumentation.ts` stays in `src/` (no root copy), `register()` loads the server or edge config per runtime, and `onRequestError` is the SDK's `captureRequestError`.
     *   `sentryConfig.test.ts`: The client/server/edge Sentry configs set `environment` from `NEXT_PUBLIC_VERCEL_ENV` and stay disabled locally (`development`) but enabled on preview and production. The client config drops browser-extension errors (ROUTISTA-5), checked through the SDK's real event filter. All three pass the shared `dataCollection` policy, which must list every category. All three turn off `attachStacktrace`.
     *   `nextConfig.test.ts`: `next.config.ts` keeps server code unminified (`experimental.turbopackMinify.server: false`).
+    *   `messages.test.ts`: All `messages/*.json` files have the same keys.
     *   `seo.test.ts`: Localized URLs, canonical/hreflang alternates, page metadata.
     *   `sitemap.test.ts`: Sitemap entries and robots rules.
     *   `routeGenerator.test.ts`: Route generation client tests.

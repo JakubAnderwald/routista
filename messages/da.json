@@ -10,7 +10,7 @@
             },
             "export": {
                 "title": "Eksport & Strava",
-                "description": "Download som GPX eller send direkte til Strava med et klik."
+                "description": "Download som GPX. Med et klik åbner du også Stravas ruteside, hvor du kan importere filen."
             },
             "share": {
                 "title": "Del det sjove",
@@ -69,7 +69,7 @@
                 },
                 "strava": {
                     "title": "Strava-integration:",
-                    "description": " Send ruter direkte til Strava med et klik – ingen GPX download nødvendig"
+                    "description": " Et klik henter GPX-filen og åbner Stravas ruteside, hvor du kan importere den"
                 },
                 "pwa": {
                     "title": "Installer som app:",
@@ -170,8 +170,6 @@
         "title": "Tegn form",
         "undo": "Fortryd",
         "clear": "Ryd",
-        "instructionStart": "Klik for at starte med at tegne",
-        "instructionContinue": "Klik for at tilføje punkt",
         "cancel": "Annuller",
         "save": "Gem form",
         "minPointsError": "Du skal bruge mindst 3 punkter for at danne en form.",
@@ -188,7 +186,6 @@
         "long": "Lang",
         "fineTune": "Finjuster",
         "meters": "meter",
-        "instructions": "Træk kortet for at placere midten. Vælg transport og rutelængde.",
         "searchPlaceholder": "Søg efter sted (f.eks. København)",
         "searchRateLimited": "For mange søgninger. Vent et minut, og prøv igen.",
         "searchFailed": "Søgningen mislykkedes. Prøv igen."

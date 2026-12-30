@@ -10,7 +10,7 @@
             },
             "export": {
                 "title": "Export & Strava",
-                "description": "Download as GPX or push directly to Strava with one click."
+                "description": "Download as GPX. One click also opens Strava's route page, ready for you to import the file."
             },
             "share": {
                 "title": "Share the Fun",
@@ -69,7 +69,7 @@
                 },
                 "strava": {
                     "title": "Strava Integration:",
-                    "description": " Push routes directly to Strava with one click - no GPX download needed"
+                    "description": " One click downloads the GPX and opens Strava's route page, ready for you to import it"
                 },
                 "pwa": {
                     "title": "Install as App:",
@@ -168,7 +168,6 @@
         "long": "Long",
         "fineTune": "Fine-tune",
         "meters": "meters",
-        "instructions": "Drag the map to position the center. Select mode and route length.",
         "searchPlaceholder": "Search location (e.g. New York)",
         "searchRateLimited": "Too many searches. Please wait a minute and try again.",
         "searchFailed": "Search failed. Please try again."
@@ -186,8 +185,6 @@
         "title": "Draw Shape",
         "undo": "Undo",
         "clear": "Clear",
-        "instructionStart": "Click to start drawing",
-        "instructionContinue": "Click to add point",
         "cancel": "Cancel",
         "save": "Save Shape",
         "minPointsError": "You need at least 3 points to form a shape.",

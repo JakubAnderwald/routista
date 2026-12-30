@@ -41,11 +41,7 @@ Once a route is generated, users can download it in standard GPS formats for use
 
 ### Filename Format
 
-```
-routista-route-{timestamp}.gpx
-```
-
-Example: `routista-route-2025-01-15.gpx`
+The file is always called `routista-route.gpx`.
 
 ### Download Process
 
@@ -140,10 +136,10 @@ Keys in `messages/*.json`:
 
 ```json
 {
-  "ResultMap": {
-    "download": "Download GPX",
-    "downloadSuccess": "Route downloaded!",
-    "downloadError": "Download failed"
+  "CreatePage": {
+    "result": {
+      "download": "Download GPX"
+    }
   }
 }
 ```

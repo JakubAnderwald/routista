@@ -10,7 +10,7 @@
             },
             "export": {
                 "title": "Eksport i Strava",
-                "description": "Pobierz jako GPX lub wyślij bezpośrednio do Stravy jednym kliknięciem."
+                "description": "Pobierz trasę jako GPX. Jednym kliknięciem otworzysz też stronę tras w Stravie, gdzie zaimportujesz plik."
             },
             "share": {
                 "title": "Podziel się zabawą",
@@ -69,7 +69,7 @@
                 },
                 "strava": {
                     "title": "Integracja ze Stravą:",
-                    "description": " Wyślij trasy bezpośrednio do Stravy jednym kliknięciem – bez pobierania GPX"
+                    "description": " Jedno kliknięcie pobiera plik GPX i otwiera stronę tras w Stravie, gdzie możesz go zaimportować"
                 },
                 "pwa": {
                     "title": "Zainstaluj jako aplikację:",
@@ -168,7 +168,6 @@
         "long": "Długa",
         "fineTune": "Dostosuj",
         "meters": "metrów",
-        "instructions": "Przeciągnij mapę, aby ustawić środek. Wybierz tryb i długość trasy.",
         "searchPlaceholder": "Szukaj miejsca (np. Warszawa)",
         "searchRateLimited": "Zbyt wiele wyszukiwań. Odczekaj minutę i spróbuj ponownie.",
         "searchFailed": "Wyszukiwanie nie powiodło się. Spróbuj ponownie."
@@ -186,8 +185,6 @@
         "title": "Rysuj kształt",
         "undo": "Cofnij",
         "clear": "Wyczyść",
-        "instructionStart": "Kliknij, aby zacząć rysować",
-        "instructionContinue": "Kliknij, aby dodać punkt",
         "cancel": "Anuluj",
         "save": "Zapisz kształt",
         "minPointsError": "Potrzebujesz co najmniej 3 punktów, aby utworzyć kształt.",

@@ -858,6 +858,14 @@ describe('radarService', () => {
                 expect(result.features[0].properties?.skippedWaypoints).toBe(15);
             });
 
+            // Takes all 30 requests, so one wasted on probing for a longer gap would fail it.
+            it('does not spend extra requests on unreachable points with reachable ones in between', async () => {
+                const shape = zigzag(150);
+                radar(unreachable(shape, [62, 66, 112, 116, 142, 146]));
+
+                expect((await route(shape)).features[0].properties?.skippedWaypoints).toBe(6);
+            });
+
             it('skips nothing when only the long request fails', async () => {
                 const shape = zigzag(30);
                 radar(points => points.length > 7);

@@ -143,8 +143,8 @@ See `docs/technical/ISSUE_47_BASELINE.md`.
 - Up to 10% of a shape's waypoints (`RADAR_API.maxSkippedShare`) may be left out when Radar cannot
   reach them. The gap is routed, never joined with a straight line. The route then carries
   `properties.skippedWaypoints` and the create page says that part of the shape is simplified.
-  Finding a point costs about 6 extra Radar requests, and about 1 for each further point right after
-  it, at most 30 per route (`maxSkipSearchRequests`); beyond either limit the answer is `no-route`.
+  Finding a point costs about 6 extra Radar requests, and in a longer row about 1 for each further
+  point, at most 30 per route (`maxSkipSearchRequests`); beyond either limit the answer is `no-route`.
 - A chunk Radar answers with a `5xx` is tried once more after 1 s (`serverErrorRetryDelayMs`).
 - Each Radar request has a time limit (`RADAR_API.directionsTimeoutMs`).
 - Rate limiting runs first, so malformed requests still count toward the per-IP limit.

@@ -25,8 +25,8 @@ export const RADAR_API = {
 
     /**
      * Most extra requests spent on finding unreachable waypoints in one route. One such
-     * point takes about 6, each further one right after it about 1. Shapes that need more
-     * end as "no route".
+     * point takes about 6; in a longer row, each further one takes about 1. Shapes that
+     * need more end as "no route".
      */
     maxSkipSearchRequests: 30,
 

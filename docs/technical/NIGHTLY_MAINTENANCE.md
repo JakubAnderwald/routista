@@ -1,7 +1,7 @@
 # Nightly Maintenance
 
 A Claude Code session on the Mac mini maintains this repo every night at 03:00: Dependabot PRs,
-security alerts, Sentry issues, a broken `main` and, on Wednesdays, a review of one area of the app.
+security alerts, `npm audit` warnings, Sentry issues, a broken `main` and, on Wednesdays, a review of one area of the app.
 It merges what it can verify and asks Jakub about the rest. Code: `scripts/nightly/`.
 
 ## Answering and pausing
@@ -21,6 +21,8 @@ It merges what it can verify and asks Jakub about the rest. Code: `scripts/night
    never touched.
 2. `collect.mjs` writes the work to `.nightly/input.json`. With no work, the night ends here without Claude.
    If a source can't be read, the run fails and says so.
+   `npm audit` warnings of every severity count as work, also without a GitHub alert. One without a good fix is
+   recorded by `audit-wait.mjs` in `.nightly/state.json` and comes back on Wednesdays or when its severity changes.
 3. One Claude session follows `prompt.md`, for at most 3 hours.
 4. A second session, which can only send mail, sends the report.
 

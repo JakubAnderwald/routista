@@ -107,6 +107,36 @@ export function ownerAnswers(comments) {
 }
 
 /**
+ * `npm audit --json` as one entry per advisory. npm also lists every package that depends on a
+ * vulnerable one; those are not problems of their own. Left out: advisories GitHub already
+ * raised an alert for, and those recorded in `waiting`, until `recheck` or a new severity.
+ * @param {object} report
+ * @param {{ alerts?: string[], waiting?: Record<string, { severity: string }>, recheck?: boolean }} options
+ */
+export function auditWarnings(report, { alerts = [], waiting = {}, recheck = false } = {}) {
+    // Without this, npm answered with an error (registry down, no lockfile), not with "all clear".
+    if (!report?.metadata?.vulnerabilities) throw new Error('npm audit gave no result');
+    const warnings = new Map();
+    for (const entry of Object.values(report.vulnerabilities ?? {})) {
+        for (const via of entry.via) {
+            if (typeof via === 'string') continue;
+            const advisory = via.url.split('/').pop();
+            warnings.set(`${advisory} ${entry.name}`, {
+                advisory,
+                package: entry.name,
+                severity: via.severity,
+                title: via.title,
+                vulnerable: via.range,
+                usedBy: entry.effects,
+                npmSuggests: entry.fixAvailable,
+            });
+        }
+    }
+    return [...warnings.values()].filter(({ advisory, severity }) => !alerts.includes(advisory)
+        && (recheck || waiting[advisory]?.severity !== severity));
+}
+
+/**
  * Sentry issues that need work tonight. `handled` maps a short ID to `{ at, count }`,
  * recorded when the job dealt with it. Events after `at` can still come from the old
  * release, so an issue returns only once `isFixedRelease` accepts its latest release,

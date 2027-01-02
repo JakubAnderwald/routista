@@ -2,7 +2,7 @@
 // Exits 0 when there is work, 10 on a quiet night, 1 when any source could not be read.
 
 import { gh, readJson, run, secrets, writeJson } from './lib.mjs';
-import { REPO, openSentryIssues, ownerAnswers } from './rules.mjs';
+import { REPO, auditWarnings, openSentryIssues, ownerAnswers } from './rules.mjs';
 
 const SENTRY = 'https://de.sentry.io/api/0/organizations/jakub-anderwald';
 const SENTRY_PROJECT = '4510409791176784';
@@ -102,14 +102,30 @@ const alerts = async () => (await gh('api', `repos/${REPO}/dependabot/alerts?sta
     fixedIn: a.security_vulnerability.first_patched_version?.identifier ?? null,
 }));
 
+/** From the lockfile, because the packages are not installed yet. npm exits 1 when it finds something. */
+async function audit() {
+    const { stdout, stderr } = await run('npm', ['audit', '--package-lock-only', '--json']);
+    try {
+        return JSON.parse(stdout);
+    } catch {
+        throw new Error(`npm audit failed: ${stderr.trim().slice(0, 300)}`);
+    }
+}
+
 const now = new Date();
-const [prs, guidanceIssues, mainCi, securityAlerts, sentryOpen] = await Promise.all([
-    pullRequests(), guidance(), brokenMain(), alerts(), sentryIssues(),
+const [prs, guidanceIssues, mainCi, securityAlerts, sentryOpen, auditReport] = await Promise.all([
+    pullRequests(), guidance(), brokenMain(), alerts(), sentryIssues(), audit(),
 ]);
 const week = Math.floor(now.getTime() / (7 * 24 * 3600 * 1000));
 const sweep = now.getDay() === WEDNESDAY ? SWEEP_AREAS[week % SWEEP_AREAS.length] : null;
 // Held PRs are looked at again once a week, together with the sweep.
 const due = (pr) => sweep || !pr.labels.some((l) => ['nightly-hold', 'needs-guidance'].includes(l));
+// npm knows some advisories before GitHub raises an alert, or ones it never raises.
+const npmWarnings = auditWarnings(auditReport, {
+    alerts: securityAlerts.map((a) => a.advisory),
+    waiting: readJson('state.json', {}).audit,
+    recheck: sweep !== null,
+});
 
 const input = {
     date: now.toISOString(),
@@ -117,6 +133,7 @@ const input = {
     waiting: guidanceIssues.filter((i) => i.answers.length === 0).map(({ number, title }) => ({ number, title })),
     brokenMain: mainCi,
     securityAlerts,
+    auditWarnings: npmWarnings,
     dependabotPrs: prs.dependabot.filter(due),
     nightlyPrs: prs.nightly.filter(due),
     sentry: sentryOpen,
@@ -126,9 +143,9 @@ writeJson('input.json', input);
 
 const counts = {
     answers: input.answers.length, waiting: input.waiting.length, brokenMain: mainCi ? 1 : 0,
-    alerts: securityAlerts.length, dependabot: input.dependabotPrs.length, nightly: input.nightlyPrs.length,
+    alerts: securityAlerts.length, audit: npmWarnings.length, dependabot: input.dependabotPrs.length, nightly: input.nightlyPrs.length,
     sentry: sentryOpen.map((i) => i.shortId).join(',') || 0, sweep: sweep ?? 'no',
 };
 console.log(Object.entries(counts).map(([k, v]) => `${k}=${v}`).join(' '));
-const hasWork = [input.answers, securityAlerts, input.dependabotPrs, input.nightlyPrs, sentryOpen].some((l) => l.length > 0);
+const hasWork = [input.answers, securityAlerts, npmWarnings, input.dependabotPrs, input.nightlyPrs, sentryOpen].some((l) => l.length > 0);
 process.exitCode = hasWork || mainCi || sweep ? 0 : 10;

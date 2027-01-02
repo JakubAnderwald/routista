@@ -75,7 +75,7 @@ main() {
   summary="$(limited 300 node "$HERE/collect.mjs" 2>> "$LOG")"; rc=$?
   log "Collected: $summary"
   [[ $rc -eq 10 ]] && { log "=== Quiet night, nothing to do ==="; exit 0; }
-  [[ $rc -ne 0 ]] && { report_failure "Could not read tonight's work (GitHub or Sentry), exit $rc."; exit 1; }
+  [[ $rc -ne 0 ]] && { report_failure "Could not read tonight's work (GitHub, Sentry or npm), exit $rc."; exit 1; }
 
   if [[ -e "$STATE/OWN_CLONE" ]]; then
     if ! limited 900 npm ci >> "$LOG" 2>&1; then report_failure "npm ci failed on main."; exit 1; fi
@@ -99,7 +99,7 @@ main() {
     echo "Now: $(date '+%A %F %H:%M'). Finish by $(date -r "$(($(date +%s) + SESSION_TIMEOUT_SEC - 900))" '+%H:%M'). Last merge can start at $(date -r "$NIGHTLY_MERGE_CUTOFF" '+%H:%M')."
     echo; cat "$HERE/prompt.md"
   } | limited "$SESSION_TIMEOUT_SEC" claude -p --permission-mode auto --no-chrome --strict-mcp-config \
-      --allowedTools "Bash(node scripts/nightly/merge.mjs:*),Bash(node scripts/nightly/sentry-done.mjs:*),Edit(.nightly/report.md)" \
+      --allowedTools "Bash(node scripts/nightly/merge.mjs:*),Bash(node scripts/nightly/sentry-done.mjs:*),Bash(node scripts/nightly/audit-wait.mjs:*),Edit(.nightly/report.md)" \
       --disallowedTools "$denied" >> "$LOG" 2>&1
   rc=$?
   log "Session ended with exit $rc"

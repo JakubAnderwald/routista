@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import createMiddleware from 'next-intl/middleware';
-import { routing } from './src/i18n/routing';
+import { routing } from './i18n/routing';
 
 const intlMiddleware = createMiddleware(routing);
 
@@ -29,6 +29,8 @@ function withPermanentPrefixStrip(request: NextRequest, response: Response): Res
     return NextResponse.redirect(location, { status: 308, headers: response.headers });
 }
 
+// This file must sit next to `app/`. `next build` also accepts it in the repo root, but
+// `next dev` silently ignores it there, and every unprefixed English URL is a 404.
 export default function middleware(request: NextRequest) {
     return withPermanentPrefixStrip(request, intlMiddleware(request));
 }

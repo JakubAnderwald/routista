@@ -168,7 +168,7 @@ shared Sentry project can separate the three. Filter by environment in the Sentr
 
 Browser events go through the `/monitoring` tunnel (`tunnelRoute` in `next.config.ts`) so
 ad-blockers do not drop them. `@sentry/nextjs` implements it as a rewrite, which only runs
-if middleware lets the request through, so the `middleware.ts` matcher must exclude
+if middleware lets the request through, so the `src/middleware.ts` matcher must exclude
 `monitoring`. Otherwise i18n rewrites it to `/en/monitoring`, which 404s, and every client
 event is lost. `tests/unit/middleware.test.ts` and the smoke suite both guard this.
 
@@ -276,7 +276,7 @@ English, the default locale, is unprefixed (`/`, `/about`, `/create`); de, da an
 prefixed (`/de/about`). These are the URLs Google indexes.
 
 **Redirects.**
-- `/en/*` → unprefixed: **308**. next-intl answers every redirect with 307; `middleware.ts`
+- `/en/*` → unprefixed: **308**. next-intl answers every redirect with 307; `src/middleware.ts`
   upgrades this one, because a path prefix outranks the cookie and `Accept-Language`, so
   the target never varies. It has to happen in middleware rather than `next.config`
   `redirects()`: the response carries the `NEXT_LOCALE=en` cookie that lets a browser with
@@ -303,7 +303,7 @@ because it builds URLs from the request host.
 **Unknown paths.** The `[locale]` layout calls `notFound()` for anything that isn't a
 locale, so `/nonexistent.png` is a 404 rather than the home page with `lang="nonexistent.png"`.
 
-**Files:** `src/i18n/routing.ts`, `middleware.ts`, `src/lib/seo.ts`, `src/i18n/pageMetadata.ts`, `src/app/sitemap.ts`, `src/app/robots.ts`, `src/config/site.ts`
+**Files:** `src/i18n/routing.ts`, `src/middleware.ts`, `src/lib/seo.ts`, `src/i18n/pageMetadata.ts`, `src/app/sitemap.ts`, `src/app/robots.ts`, `src/config/site.ts`
 
 ## Deployment & Hosting
 

@@ -23,6 +23,13 @@ Skip what the input doesn't contain. If time runs short, finish what you started
    close the issue. If the answer leaves something open, ask once more on the same issue.
 2. **`brokenMain`**, then **`securityAlerts`**: find the cause and fix it. Dependabot can't fix
    some alerts, for example when a parent package has to move too. Prefer lockfile-only updates.
+   Then **`auditWarnings`**: what `npm audit` reports and GitHub raised no alert for, all severities.
+   - Try in this order: a lockfile-only update, a newer parent package, an entry in `overrides`.
+     An override outside the range the parent asks for is like a major update: read the changelog, check how
+     the parent uses the package, and run a full `npm run build`.
+   - `npmSuggests` is often a downgrade. Never downgrade a package for this, and never run `npm audit fix --force`.
+   - No good fix yet: run `node scripts/nightly/audit-wait.mjs <advisory>` and say why in the report. It
+     comes back on Wednesdays.
 3. **`nightlyPrs`**: unfinished PRs from earlier nights. Finish and merge them, or close them with a reason.
 4. **`dependabotPrs`**, one at a time:
    - Read the changelog between the two versions. For a major version, also find every use in

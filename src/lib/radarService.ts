@@ -254,9 +254,12 @@ async function routeWaypoints(
     let duration = 0;
     let skipped = 0;
     let searchRequests = 0;
+    /** Points left out since the last routed stretch, also across chunks. */
+    let skippedInRow = 0;
 
     /** Appends a routed stretch. Its first point is the last visited one, except at the start. */
     const append = (points: [number, number][], route: RadarRoute) => {
+        skippedInRow = 0;
         const start = Math.max(0, visited.length - 1);
         visited.push(...(visited.length === 0 ? points : points.slice(1)));
 
@@ -300,6 +303,7 @@ async function routeWaypoints(
         calculateDistance(waypoints[0], lastWaypoint) < GEO.closedLoopThresholdMeters ? lastWaypoint : null;
 
     const skip = () => {
+        skippedInRow++;
         if (++skipped > maxSkipped) throw new NoRouteError();
     };
 
@@ -326,6 +330,7 @@ async function routeWaypoints(
             if (kept.at(-1) === loopEnd) kept[kept.length - 1] = kept[0];
             loopEnd = kept[0];
         }
+        skippedInRow = 0; // The first leg of `kept` works, so no gap is open.
         return kept;
     };
 
@@ -340,10 +345,11 @@ async function routeWaypoints(
     /**
      * Halves points that have no route together until the longest routable start of them is known.
      * Returns its route and last index, or null when not even the first leg has one.
+     * `firstLeg` is the route of the first leg, if it is known already.
      */
-    const longestStretch = async (points: [number, number][]) => {
-        let best: { end: number; route: RadarRoute } | null = null;
-        let end = 0;
+    const longestStretch = async (points: [number, number][], firstLeg: RadarRoute | null) => {
+        let best = firstLeg && { end: 1, route: firstLeg };
+        let end = best?.end ?? 0;
         let blocked = points.length - 1;
         while (blocked - end > 1) {
             const middle = Math.floor((end + blocked) / 2);
@@ -358,6 +364,21 @@ async function routeWaypoints(
         return best;
     };
 
+    /** Leaves out points, one request each, until one can be reached from the first, and goes there. */
+    const crossGap = async (points: [number, number][]) => {
+        let rest = points;
+        while (rest.length > 1) {
+            const leg = await search(rest.slice(0, 2));
+            if (leg) {
+                append(rest.slice(0, 2), leg);
+                return rest.slice(1);
+            }
+            skip();
+            rest = [rest[0], ...rest.slice(2)];
+        }
+        return rest;
+    };
+
     /**
      * Routes one chunk, leaving out the points Radar cannot reach.
      * Returns the point the next chunk starts from.
@@ -367,7 +388,22 @@ async function routeWaypoints(
         let route = await findRoute(rest);
 
         while (!route) {
-            const stretch = await longestStretch(rest);
+            // Two skipped points in a row suggest a lake or a closed area, where halving would cost
+            // several requests for every further point. After a single one, the next unreachable
+            // point is more likely further on, and halving is cheaper.
+            let firstLeg: RadarRoute | null = null;
+            if (skippedInRow >= 2 && rest.length > 2) {
+                firstLeg = await search(rest.slice(0, 2));
+                if (!firstLeg) {
+                    skip();
+                    rest = await crossGap([rest[0], ...rest.slice(2)]);
+                    if (rest.length < 2) return rest[0];
+                    route = await search(rest);
+                    continue;
+                }
+            }
+
+            const stretch = await longestStretch(rest, firstLeg);
             let nextLeg: RadarRoute | null = null;
             if (stretch) {
                 append(rest.slice(0, stretch.end + 1), stretch.route);

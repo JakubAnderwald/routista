@@ -359,14 +359,44 @@ async function routeWaypoints(
     };
 
     /**
+     * Leaves out points until one can be reached from the last visited one, and goes there.
+     *
+     * Unreachable points often lie next to each other, as in a lake or a closed area. Trying
+     * them one by one takes one request each, where halving the rest again takes several.
+     */
+    const crossGap = async (points: [number, number][]) => {
+        let rest = points;
+        while (rest.length > 1) {
+            const leg = await search(rest.slice(0, 2));
+            if (leg) {
+                append(rest.slice(0, 2), leg);
+                return rest.slice(1);
+            }
+            skip();
+            rest = [rest[0], ...rest.slice(2)];
+        }
+        return rest;
+    };
+
+    /**
      * Routes one chunk, leaving out the points Radar cannot reach.
+     * `afterSkip` says that the point before the chunk's second one was left out.
      * Returns the point the next chunk starts from.
      */
-    const routeChunk = async (chunk: [number, number][]): Promise<[number, number]> => {
+    const routeChunk = async (chunk: [number, number][], afterSkip: boolean): Promise<[number, number]> => {
         let rest = chunk;
         let route = await findRoute(rest);
 
         while (!route) {
+            // With two points left, the request that just failed was already this leg.
+            if (afterSkip && rest.length > 2) {
+                rest = await crossGap(rest);
+                afterSkip = false;
+                if (rest.length < 2) return rest[0];
+                route = await search(rest);
+                continue;
+            }
+
             const stretch = await longestStretch(rest);
             let nextLeg: RadarRoute | null = null;
             if (stretch) {
@@ -384,6 +414,7 @@ async function routeWaypoints(
             } else {
                 skip();
                 rest = [rest[0], ...rest.slice(2)];
+                afterSkip = true;
             }
 
             if (rest.length < 2) return rest[0];
@@ -402,7 +433,7 @@ async function routeWaypoints(
         console.log(`[RadarService] Processing chunk ${chunkIdx + 1}/${chunks.length} with ${points.length} points`);
 
         try {
-            from = await routeChunk(points);
+            from = await routeChunk(points, from !== chunks[chunkIdx].points[0]);
             if (chunkIdx === chunks.length - 1) await closeLoop();
         } catch (e: unknown) {
             console.error(`[RadarService] Fetch error for chunk: ${e instanceof Error ? e.message : e}`);

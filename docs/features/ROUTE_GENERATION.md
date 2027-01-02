@@ -76,9 +76,9 @@ POST /api/radar/directions
 Server proxies to Radar API, handles auth, and caches results.
 
 **Unreachable points:** when Radar has no route for a chunk, the points it cannot reach are searched
-for (by halving the chunk) and left out, and the route continues to the next reachable point. This is
-allowed for up to 10% of the points; the result page then says that part of the shape is simplified.
-Shapes with fewer than 10 points cannot lose any.
+for (by halving the chunk, then one by one while they lie next to each other) and left out, and the
+route continues to the next reachable point. This is allowed for up to 10% of the points; the result
+page then says that part of the shape is simplified. Shapes with fewer than 10 points cannot lose any.
 
 ### 4b. River Crossing Repair (walking and cycling)
 

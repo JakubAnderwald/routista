@@ -841,6 +841,23 @@ describe('radarService', () => {
                 expect(mockFetch.mock.calls.length).toBeLessThanOrEqual(3 + 6);
             });
 
+            // 150 points allow 15 skipped ones. Trying to halve the way past each of them ran into
+            // the request cap after about 10 (Sentry ROUTISTA-38 and ROUTISTA-39).
+            it.each([
+                ['across a whole chunk', 48],
+                ['from a chunk boundary on', 40],
+                ['up to the end', 135],
+            ])('routes around 15 unreachable points in a row %s', async (_label, first) => {
+                const shape = zigzag(150);
+                const gone = Array.from({ length: 15 }, (_, i) => first + i);
+                radar(unreachable(shape, gone));
+
+                const result = await route(shape);
+
+                expect(lineOf(result)).toEqual(shape.filter((_, i) => !gone.includes(i)));
+                expect(result.features[0].properties?.skippedWaypoints).toBe(15);
+            });
+
             it('skips nothing when only the long request fails', async () => {
                 const shape = zigzag(30);
                 radar(points => points.length > 7);

@@ -77,7 +77,7 @@ This file maps concepts and features to their source of truth in the codebase. U
 *   `sentryDataCollection.ts`: The Sentry `dataCollection` policy shared by the three Sentry configs. Must list every category.
 
 ### Infrastructure (root)
-*   `src/middleware.ts`: i18n routing only. Must sit next to `app/`: from the repo root, `next dev` ignores it and `/` is a 404. Upgrades next-intl's `/en/*` prefix-strip redirect to 308. Its matcher skips `/api`, `_next`, `_vercel`, the Sentry tunnel `/monitoring` (see `next.config.ts`), the generated icons and every path with a dot (`robots.txt`, `sitemap.xml`, static files, bot probes). Each middleware run bills Vercel Active CPU.
+*   `src/middleware.ts`: i18n routing only. Keep it in `src/`, next to `app/`. Placed in the repo root, `next dev` ignores it and `/` is a 404. Upgrades next-intl's `/en/*` prefix-strip redirect to 308. Its matcher skips `/api`, `_next`, `_vercel`, the Sentry tunnel `/monitoring` (see `next.config.ts`), the generated icons and every path with a dot (`robots.txt`, `sitemap.xml`, static files, bot probes). Each middleware run bills Vercel Active CPU.
 *   `instrumentation-client.ts`: Client-side Sentry initialization. Must use this filename —
     Turbopack builds ignore the older `sentry.client.config.ts`.
 *   `src/instrumentation.ts` (in `src/`, not the root): Loads the server/edge Sentry config via `register()` and reports request errors via `onRequestError` (the SDK's `captureRequestError`, which flushes before the function is suspended). Next.js only picks it up next to the app dir (`src/app`); at the root it was left out of Vercel's server functions and server-side Sentry never started.

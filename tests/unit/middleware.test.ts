@@ -15,7 +15,7 @@ vi.mock('next-intl/navigation', () => ({
     createNavigation: () => ({}),
 }));
 
-import middleware, { config } from '../../middleware';
+import middleware, { config } from '../../src/middleware';
 
 const matches = (url: string) => unstable_doesMiddlewareMatch({ config, url });
 
